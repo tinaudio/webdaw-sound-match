@@ -83,8 +83,8 @@ export namespace RenderFixtures {
 
     type Row = { clapId: string, clip: { sampleRate: number, frames: number } }
 
-    // Surge XT 1.3.4. Its module is SURGE_MODULE, a bare module.wasm with the golden digest (CI fetches it from this
-    // repository's release sound-match-render-v1), or the one inside the editor bundle, which is build output
+    // Surge XT 1.3.4. Its module is SURGE_MODULE, a bare module.wasm with the golden digest (CI fetches it from the
+    // release sound-match/render.pin names), or the one inside the editor bundle, which is build output
     // (sound-match/surge-xt-webclap/build.sh). The base patch is synth-setter's presets/surge-simple.fxp, named by
     // SURGE_BASE_PRESET. None of the three is in this repository. Its CLAP id is the one the build's digest file
     // names, or the build's own with a bare module; its clip the one that id has in the studio's registry.
@@ -92,8 +92,9 @@ export namespace RenderFixtures {
         const digestPath = join(site, "plugin-ui/surge-xt-1.3.4.wclap.json")
         const presetPath = process.env.SURGE_BASE_PRESET ?? ""
         const modulePath = process.env.SURGE_MODULE ?? ""
-        // the module.wasm inside surge-xt-1.3.4.wclap.tgz, and the asset of release sound-match-render-v1
-        const ModuleSha256 = "1478715fcd43cf741652b795a7309534e08c9d7c37cae782b544a5c513d9dca0"
+        // the module.wasm inside the archive plugin.pin names, and the asset of the release render.pin names
+        const ModuleSha256 = readFileSync(join(soundMatch, "render.pin"), "utf8").match(/^moduleSha256=(\w+)$/m)?.[1]
+            ?? panic("sound-match/render.pin names no module")
         const bare = (): Uint8Array<ArrayBuffer> => {
             const bytes = new Uint8Array(readFileSync(modulePath))
             const digest = createHash("sha256").update(bytes).digest("hex")

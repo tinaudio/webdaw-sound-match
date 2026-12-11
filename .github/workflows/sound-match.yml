@@ -46,22 +46,21 @@ jobs:
         # upstream's own sources fail no-namespace, and its AGENTS.md asks for namespaces
         run: |
           npx eslint --rule '@typescript-eslint/no-namespace: off' src/sound-match src/service/SoundMatch.ts
-      - name: Fetch the plugin module and the base preset from this repository's release
+      - name: Fetch the plugin module and the base preset from the release sound-match/render.pin names
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          pinned() { sed -n "s/^$1=//p" sound-match/render.pin; }
           # a failed download fails the job; it is tried again first, GitHub's API times out now and then
           for attempt in 1 2 3 4 5; do
-            gh release download sound-match-render-v1 --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/render" --clobber \
+            gh release download "$(pinned tag)" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/render" --clobber \
               --pattern module.wasm --pattern surge-simple.fxp && break
             if [ "$attempt" = 5 ]; then exit 1; fi
             sleep 30
           done
+          printf '%s  %s\n' "$(pinned moduleSha256)" module.wasm "$(pinned presetSha256)" surge-simple.fxp > "$RUNNER_TEMP/render/SUMS"
           cd "$RUNNER_TEMP/render"
-          sha256sum --check <<'SUMS'
-          1478715fcd43cf741652b795a7309534e08c9d7c37cae782b544a5c513d9dca0  module.wasm
-          a711ad32d8bded0afad53f46477d09c8a284c9708cfebca099751048253be31b  surge-simple.fxp
-          SUMS
+          sha256sum --check SUMS
       - name: Render stage unit tests, on the real plugin module
         working-directory: packages/app/studio
         env:
@@ -70,7 +69,8 @@ jobs:
           # a missing module or preset fails the job instead of skipping the suite
           SOUND_MATCH_RENDER_REQUIRED: "1"
         run: |
-          npx vitest run --config vitest.config.ts src/sound-match --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/render.json"
+          # PluginCompare.test.ts sets two builds of the editor archive side by side and needs both archives: local only
+          npx vitest run --config vitest.config.ts src/sound-match --exclude src/sound-match/PluginCompare.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/render.json"
           node -e '
             const {numTotalTests, numPassedTests} = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
             console.log(`render stage: ${numPassedTests} of ${numTotalTests} tests ran and passed`)

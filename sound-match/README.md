@@ -23,7 +23,7 @@ The host follows the v2 bundle contract; `../packages/app/studio/public/sound-ma
 
 Opening the studio lands on `/create`, in a project that holds one WebCLAP instrument.
 
-- The 263 MB plugin is not fetched at boot. The device has a **Load Surge XT 1.3.4 (Sound Match)** button; the first
+- The 30 MB plugin is not fetched at boot. The device has a **Load Surge XT 1.3.4 (Sound Match)** button; the first
   click downloads the plugin once, with megabytes shown on the device.
 - A browser that stored the plugin before gets it selected at boot, with no download and no click.
 - A deep link such as `/imprint` keeps its own page.
@@ -37,7 +37,7 @@ parameters; on a device that already runs a plugin it is greyed out, so add a ne
 
 ```bash
 sound-match/bundle.sh                          # the published v2 model bundle (268 MB, git-ignored); --build exports one
-sound-match/plugin.sh <archive>               # the 263 MB plugin bundle, checked against plugin.pin; --build builds it
+sound-match/plugin.sh <archive>               # the 30 MB plugin bundle, checked against plugin.pin; --build builds it
 npm ci && npx turbo build --filter=@opendaw/app-studio
 (cd packages/app/studio && npx vite preview --port 8080) &
 ```
@@ -53,6 +53,19 @@ Nothing the studio or its checks load is copied in by hand.
 | Model bundle | `sound-match/bundle.sh` | `bundle/bundle.pin`: a release of this repository and the SHA-256 of its manifest. `bundle.sh --build` exports one instead, with the exporter at the commit `carve.pin` names, from a checkpoint and statistics `bundle/bundle.sh` pins by SHA-256. `PROVENANCE.json` beside the bundle records which and the manifest's SHA-256 |
 | Plugin bundle | `sound-match/plugin.sh` | `plugin.pin`, the SHA-256 of one build by `surge-xt-webclap/build.sh` |
 | Fixture sounds | `e2e/opendaw/FIXTURES.md` | SHA-256 per file |
+
+A new plugin build is compared with the one it replaces before `plugin.pin` moves: the plugin's id and version, its
+parameter list, its saved state, and the clips both render (bounds in the two files).
+
+```bash
+(cd packages/app/studio && PLUGIN_OLD=<archive> PLUGIN_NEW=<archive> SURGE_BASE_PRESET=<surge-simple.fxp> \
+    npx vitest run --config vitest.config.ts src/sound-match/PluginCompare.test.ts)
+node sound-match/e2e/opendaw/compare-records.mjs <old> <old again> <new>   # records of v2-match.mjs --out
+```
+
+The bundle carries Surge's factory patches and wavetables, not `patches_3rdparty` and `wavetables_3rdparty`
+(2371 patches, 573 wavetable files): those are absent from the editor's patch browser and wavetable menu. A patch
+holds its wavetable, so a saved one that used a third-party wavetable still plays.
 
 The browser checks refuse any other model or plugin bundle and print what they ran. They are local only: the
 plugin bundle is not published, so CI runs the unit checks.

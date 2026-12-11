@@ -1,0 +1,5 @@
+# What CI's render-stage tests run against: a release of this repository holding the module.wasm inside the
+# plugin archive plugin.pin names, and the base preset. Written by render-release.sh; never edited to an old tag.
+tag=sound-match-render-v2
+moduleSha256=876694a1e5c9c1cf351eb77a11fe9d600cd76a4ba1abbbb1099f02e0bb8f1ede
+presetSha256=a711ad32d8bded0afad53f46477d09c8a284c9708cfebca099751048253be31b

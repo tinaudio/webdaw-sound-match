@@ -364,7 +364,7 @@ export namespace SoundMatch {
 
     type StartHost = { newProject: Provider<Promise<void>>, projectProfileService: { getValue: Provider<Option<{ project: Project }>> } }
 
-    // The start page: a new project that holds one WebCLAP instrument. The 263 MB plugin is never fetched here. A
+    // The start page: a new project that holds one WebCLAP instrument. The 30 MB plugin is never fetched here. A
     // browser that stored it before gets it selected at once; any other gets the device's Load button.
     export const startProject = async (host: StartHost): Promise<void> => {
         const stored = await storedPlugin().catch(() => Option.None)

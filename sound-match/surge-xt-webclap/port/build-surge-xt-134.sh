@@ -24,9 +24,12 @@ cmake --build "$BUILD" -j "$(sysctl -n hw.ncpu 2>/dev/null || nproc)"
 rm -f "$BUNDLE/ui/ui.data"
 cp "$ROOT/modules/juce_webclap/js/"*.js "$ROOT/ports/surge-xt-134/ui/"* "$BUNDLE/ui/"
 
-# The factory data, loaded file by file when the editor reads it: ui/factory/ and its manifest (path, size)
+# The factory data, loaded file by file when the editor reads it: ui/factory/ and its manifest (path, size).
+# Without the third-party patches and wavetables, as open-webclap's own Surge XT bundle (its fetch-deps.py keeps no
+# resources/data path under a *_3rdparty folder); build.sh clones all of Surge, so they are left out here.
 rm -rf "$BUNDLE/ui/factory"
 cp -R "$SURGE/resources/data" "$BUNDLE/ui/factory"
+rm -rf "$BUNDLE/ui/factory/"*_3rdparty
 python3 - "$BUNDLE/ui/factory" <<'PY'
 import json, os, sys
 root = sys.argv[1]
