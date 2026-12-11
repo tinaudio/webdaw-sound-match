@@ -8,6 +8,7 @@ import {
     WclapPluginInfo
 } from "@opendaw/studio-adapters"
 import {
+    Arrays,
     asInstanceOf,
     clamp,
     DefaultObservableValue,
@@ -48,11 +49,15 @@ import {StoredWclapPlugin, WclapDescriber} from "@/service/WclapDescriber"
 import {WclapNames} from "@/service/WclapNames"
 import {SoundMatch} from "@/service/SoundMatch"
 import {SoundMatchDialog} from "@/ui/devices/audio-effects/SoundMatchDialog"
+import {Roles} from "@/sound-match/Roles"
 import {WclapCatalog, WclapIndexFolder} from "@/opendaw-api"
 import {ParameterTree, WclapParameterTree} from "@/ui/devices/audio-effects/WclapParameterTree"
 import {populateSidechainMenu} from "@/ui/devices/SidechainButton"
 
 const className = Html.adoptStyleSheet(css, "WclapDeviceEditor")
+
+// shared by every device's Sound Match menu: the bundle's inputs, and the last match that gave each its own file
+const quick: { inputs: Map<string, ReadonlyArray<SoundMatch.Input>>, last: Map<string, Roles.Assignment<File>> } = {inputs: new Map(), last: new Map()}
 
 // One editor for both device kinds, the window lives in WclapWindows
 type Construct = {
@@ -276,7 +281,9 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
                 RuntimeNotifier.notify({message: `Could not load ${synth.name}: ${error}`, icon: "Warning"})
             })
     }
-    const runSoundMatch = async (settings: SoundMatch.Settings, sourceName: string, note: string): Promise<void> => {
+    // `from` says which file was matched, or which file played which role
+    const runSoundMatch = async (settings: SoundMatch.Settings, sourceName: string, note: string,
+                                 from: string = `from ${sourceName}`): Promise<void> => {
         if (!(adapter instanceof WclapInstrumentBoxAdapter)) {return}
         const held = SoundMatch.synthOf(adapter.box.clapId.getValue())
         const blocked = held.match({
@@ -313,7 +320,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         const {match: {events, backend, seconds}, applied: {device}} = result.value
         const keys = events.notes.filter(note => note.type === SoundMatch.NoteOn).map(note => note.key).join(", ")
         RuntimeNotifier.notify({
-            message: `Created ${device.label.getValue()} on a new track from ${sourceName}: ${events.parameters.length} parameters, `
+            message: `Created ${device.label.getValue()} on a new track ${from}: ${events.parameters.length} parameters, `
                 + `MIDI note ${keys} (${backend}, ${seconds.toFixed(1)} s). Press play, or Sound Match > Play match.`
                 + (note.length > 0 ? ` Note: ${note}.` : "")
         })
@@ -330,6 +337,63 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         const unheard = SoundMatch.synthOf(adapter.clapIdField.getValue()).mapOr(synth => SoundMatch.unheard(synth, read.value), "")
         await runSoundMatch(SoundMatch.demoSettings(read.value.bytes), files[0].name, unheard)
     }
+    // the inputs and the last assignment are kept per plugin: each synth's bundle has its own audio inputs
+    const quickInputs = (): ReadonlyArray<SoundMatch.Input> => quick.inputs.get(adapter.clapIdField.getValue()) ?? Arrays.empty()
+    const warn = (message: string): void => RuntimeNotifier.notify({message, icon: "Warning"})
+    // one file per audio input, every value at the bundle's default
+    const matchAssignment = async (assignment: Roles.Assignment<File>): Promise<void> => {
+        const held = SoundMatch.synthOf(adapter.clapIdField.getValue())
+        if (held.isEmpty()) {return}
+        const synth = held.unwrap("held")
+        const audio: Record<string, ArrayBuffer> = {}
+        const notes: Array<string> = []
+        for (const {input, file} of assignment) {
+            const read = await Promises.tryCatch(SoundMatch.readSound(file))
+            if (read.status === "rejected") {return warn(`Sound Match failed: ${SoundMatch.explain(read.error)}`)}
+            audio[input] = read.value.bytes
+            const unheard = SoundMatch.unheard(synth, read.value)
+            if (unheard.length > 0) {notes.push(`${file.name}: ${unheard}`)}
+        }
+        quick.last.set(synth.clapId, assignment)
+        const [{input: first, file: source}] = assignment
+        await runSoundMatch({...SoundMatch.demoSettings(audio[first]), audio}, source.name, notes.join("; "),
+            `with ${Roles.describe(assignment)}`)
+    }
+    // a browser allows one chooser per click: a file that is still missing is asked for behind a button
+    const matchRoles = async (): Promise<void> => {
+        const audio = Roles.audioOf(quickInputs())
+        const captions = audio.map(({name}) => Roles.captionOf(name))
+        const files = [...await SoundMatch.chooseSounds(`${audio.length} sounds: ${captions.join(", then ")}`, true, warn)]
+        if (files.length === 0) {return}
+        if (files.length > audio.length) {return warn(`Choose ${audio.length} files: ${captions.join(", then ")}.`)}
+        while (files.length < audio.length) {
+            const {name} = audio[files.length]
+            const hint = Roles.hintOf(name)
+            const approved = await RuntimeNotifier.approve({
+                headline: "Sound Match",
+                message: `${Roles.describe(audio.slice(0, files.length).map(({name}, index) => ({input: name, file: files[index]})))}. `
+                    + `Now choose the file for the ${Roles.captionOf(name)}${hint.length > 0 ? ` (${hint})` : ""}.`,
+                approveText: "Choose...", cancelText: "Cancel"
+            })
+            if (!approved) {return}
+            const more = await SoundMatch.chooseSounds(Roles.captionOf(name), false, warn)
+            if (more.length === 0) {return}
+            files.push(more[0])
+        }
+        await Roles.assign(audio, files).match({none: () => Promise.resolve(), some: matchAssignment})
+    }
+    // only for a bundle with more than one audio input; "again" moves each file to the next role, a swap for two
+    const roleItems = (): ReadonlyArray<MenuItem> => Roles.entryLabel(quickInputs()).match({
+        none: () => [],
+        some: label => [
+            MenuItem.default({label}).setTriggerProcedure(() => {matchRoles()}),
+            ...Option.wrap(quick.last.get(adapter.clapIdField.getValue())).map(last => Roles.rotate(last)).match({
+                none: () => [],
+                some: next => [MenuItem.default({label: `Match again: ${Roles.describe(next)}`})
+                    .setTriggerProcedure(() => {matchAssignment(next)})]
+            })
+        ]
+    })
     const audition = (pick: (sounds: SoundMatch.Audition) => Option<ReadonlyArray<Float32Array>>): void => {
         SoundMatch.auditionOf(uuidString).ifSome(sounds => pick(sounds).ifSome(channels => {
             service.audioContext.resume().then(() => SoundMatch.play(service.audioContext, channels, sounds.sampleRate), EmptyExec)
@@ -348,10 +412,11 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         ...auditionItems(),
         MenuItem.default({label: "Match an audio file...", separatorBefore: SoundMatch.auditionOf(uuidString).nonEmpty()})
             .setTriggerProcedure(() => {soundMatch()}),
+        ...roleItems(),
         MenuItem.default({label: "Match with options...", separatorBefore: true})
             .setTriggerProcedure(() => {
                 SoundMatch.synthOf(adapter.clapIdField.getValue()).ifSome(synth =>
-                    SoundMatchDialog.open(synth, ({settings, sourceName, note}) => {runSoundMatch(settings, sourceName, note)})
+                    SoundMatchDialog.open(synth, ({settings, sourceName, note, from}) => {runSoundMatch(settings, sourceName, note, from)})
                         .catch(error => RuntimeNotifier.notify({
                             message: `Sound Match failed: ${SoundMatch.explain(error)}`, icon: "Warning"
                         })))
@@ -745,6 +810,12 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         adapter.clapIdField.catchupAndSubscribe(field => {
             pluginButtons.classList.toggle("hidden", field.getValue().length === 0)
             showSoundMatch()
+            // the menu is built in the click that opens it, so the bundle's inputs are read before
+            SoundMatch.synthOf(field.getValue()).ifSome(synth => {
+                if (quick.inputs.has(synth.clapId)) {return}
+                SoundMatch.bundleInputs(synth).then(inputs => {quick.inputs.set(synth.clapId, inputs)},
+                    reason => console.warn(`[sound-match] no quick entries: ${SoundMatch.explain(reason)}`))
+            })
             showPlugin()
         }),
         adapter.urlField.subscribe(showPlugin),

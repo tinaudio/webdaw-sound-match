@@ -11,11 +11,12 @@ import {NumberInput} from "@/ui/components/NumberInput"
 import {RadioGroup} from "@/ui/components/RadioGroup"
 import {Surface} from "@/ui/surface/Surface"
 import {SoundMatch} from "@/service/SoundMatch"
+import {Roles} from "@/sound-match/Roles"
 
 const className = Html.adoptStyleSheet(css, "SoundMatchDialog")
 
-// `note` is what the model will not hear of the sound, empty when it hears all of it
-export type Choice = { settings: SoundMatch.Settings, sourceName: string, note: string }
+// `note` is what the model will not hear of the sound; `from` names each file's role when the inputs heard different files
+export type Choice = { settings: SoundMatch.Settings, sourceName: string, note: string, from?: string }
 
 // One row per input the bundle declares: a file for an audio input, a control for a value input, one seed for the
 // noise inputs. The backend and thread count are the host's own settings.
@@ -96,12 +97,25 @@ const open = async (synth: SoundMatch.Synth, onMatch: Procedure<Choice>): Promis
     }
     const audioRow = ({name}: SoundMatch.Input): HTMLElement => {
         // an input without a file of its own takes the first input's
-        const none = name === first?.name ? "none" : `as ${first?.name}`
+        const none = name === first?.name ? "none" : `the ${Roles.captionOf(first?.name ?? "")} file`
         const label: HTMLElement = (<span className="file">{files.get(name)?.name ?? none}</span>)
         const note: HTMLElement = (<span className="note"/>)
+        // back to the first input's file: without it a file chosen once stays for every later match
+        const clear = (): void => {
+            files.delete(name)
+            label.textContent = none
+            label.title = ""
+            note.textContent = ""
+            clearButton.classList.add("hidden")
+        }
+        const clearButton: HTMLElement = (
+            <Button lifecycle={lifecycle} onClick={clear} appearance={{color: Colors.gray}}><span>Clear</span></Button>
+        )
+        clearButton.classList.add("clear", "hidden")
         // checked when chosen, so a file that cannot be matched is named while the dialog is open
         const take = (file: File): void => {
             files.set(name, file)
+            clearButton.classList.toggle("hidden", name === first?.name)
             label.textContent = file.name
             label.title = file.name
             note.textContent = ""
@@ -110,8 +124,7 @@ const open = async (synth: SoundMatch.Synth, onMatch: Procedure<Choice>): Promis
                 if (files.get(name) === file) {note.textContent = SoundMatch.unheard(synth, sound)}
             }, (reason: Error) => {
                 if (files.get(name) !== file) {return}
-                files.delete(name)
-                label.textContent = none
+                clear()
                 error.textContent = reason.message
             })
         }
@@ -119,9 +132,11 @@ const open = async (synth: SoundMatch.Synth, onMatch: Procedure<Choice>): Promis
             const chosen = await SoundMatch.chooseSounds("Audio", false, message => {error.textContent = message})
             if (chosen.length > 0) {take(chosen[0])}
         }
-        const element: HTMLElement = row(name, name,
+        const caption = Roles.captionOf(name)
+        const element: HTMLElement = row(name, `${caption.charAt(0).toUpperCase()}${caption.slice(1)} from`,
             <Button lifecycle={lifecycle} onClick={choose} appearance={{color: Colors.gray}}><span>Choose…</span></Button>,
-            label, note)
+            label, clearButton, note)
+        element.title = Roles.hintOf(name)
         const dragged = (event: DragEvent): boolean => event.dataTransfer?.types.includes("Files") === true
         element.ondragover = event => {
             if (!dragged(event)) {return}
@@ -162,8 +177,11 @@ const open = async (synth: SoundMatch.Synth, onMatch: Procedure<Choice>): Promis
         remembered.seed = seed.getValue()
         remembered.backend = backend.getValue()
         remembered.threads = threads.getValue()
+        // which file played which role, when they were not all one file
+        const heard = isDefined(source) ? audioInputs.map(({name}) => ({input: name, file: files.get(name) ?? source})) : []
         return {
             sourceName: source?.name ?? "noise", note: notes.join("; "),
+            from: new Set(heard.map(({file}) => file)).size > 1 ? `with ${Roles.describe(heard)}` : undefined,
             settings: {
                 sound: isDefined(source) ? audio[first?.name ?? ""] : new ArrayBuffer(0), audio,
                 values: Object.fromEntries(chosen), seed: remembered.seed, backend: remembered.backend,

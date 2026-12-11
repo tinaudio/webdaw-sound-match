@@ -117,7 +117,7 @@ const run = async () => {
     const { rows, note, nameWidth, toast, taken } = await match(sample);
     const label = `ui ${sample.name}`;
     check(`${label}: the dialog is the Reed bundle's inputs, captioned by the row's controls, with no seed`,
-      JSON.stringify(rows) === JSON.stringify([['target', 'target'], ['tilt', 'Tilt'], ['octave', 'octave'], ['Backend', 'Backend'], ['WASM threads', 'WASM threads']]), JSON.stringify(rows));
+      JSON.stringify(rows) === JSON.stringify([['target', 'Target from'], ['tilt', 'Tilt'], ['octave', 'octave'], ['Backend', 'Backend'], ['WASM threads', 'WASM threads']]), JSON.stringify(rows));
     check(`${label}: the chosen file's name can be read beside that note (at least ${MinNameWidth} px wide)`, nameWidth >= MinNameWidth, `${nameWidth.toFixed(0)} px`);
     check(`${label}: the dialog says what of the 2 s file the model will not hear`, /^only the first (1|1\.5) s of 2 s are matched$/.test(note ?? ''), note ?? '');
     if (taken === null) {

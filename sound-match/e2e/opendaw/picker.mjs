@@ -63,6 +63,24 @@ const run = async () => {
   }
   await clickButton(page, 'Cancel');
   await page.waitForTimeout(500);
+  // the two-file entry with one file picked: the second chooser opens from the prompt's button, a click of its own
+  await clickEntry('Match two files');
+  if (check('the two-file entry: the chooser comes up', await chooserOpens())) {
+    await pickFile(`${here}reference.wav`);
+    await page.getByText('Now choose the file for the contour', { exact: false }).first().waitFor({ timeout: 10000 });
+    await clickButton(page, 'Choose...');
+    const second = await chooserOpens();
+    check('the chooser for the second file comes up', second, `picker: ${JSON.stringify((await calls()).at(-1))}`);
+    if (second) {
+      const before = await page.evaluate(() => window.__records.length);
+      await pickFile(`${here}second.wav`);
+      const done = await page.waitForFunction((before) => window.__records.length > before, before, { timeout: 5 * 60 * 1000, polling: 200 }).then(() => true, () => false);
+      // the notice follows the record: the device is created in between
+      const named = await page.getByText('with timbre from reference.wav, contour from second.wav', { exact: false }).first().waitFor({ timeout: 30000 }).then(() => true, () => false);
+      check('the two files are matched, each in its role', done && named, `record ${done}, notice ${named}`);
+      await page.waitForFunction(() => ![...document.querySelectorAll('dialog')].some((dialog) => dialog.open), null, { timeout: 60000, polling: 100 }).catch(() => {});
+    }
+  }
   await match('first match', 'reference.wav', 5 * 60 * 1000);
   await match('second match, the same file', 'reference.wav');
   if (await opens('a chooser that is dismissed')) await dismiss();

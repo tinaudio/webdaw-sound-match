@@ -33,6 +33,17 @@ Opening the studio lands on `/create`, in a project that holds one WebCLAP instr
 In **Load Plugin**, the Surge XT 1.3.4 (Sound Match) entry can be chosen only on a device that has no loaded
 parameters; on a device that already runs a plugin it is greyed out, so add a new instrument for it.
 
+## Match
+
+The device's **Sound Match** menu, for a bundle that declares two audio inputs:
+
+- **Match an audio file...**: one file, fed to every audio input.
+- **Match two files: timbre + contour...**: one chooser, both files; every value at the bundle's default. The first
+  file gives the timbre (`content`), the second the loudness, brightness and pitch over time (`sketch`). The result
+  names each file's role, and **Match again** swaps them. The entry is made from the manifest's `inputs` and is
+  absent for a bundle with one audio input.
+- **Match with options...**: every input of the bundle.
+
 ## Run
 
 ```bash

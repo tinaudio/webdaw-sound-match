@@ -251,9 +251,11 @@ export const newPage = async (context, { gpu = Backend === 'webgpu', realPicker 
       window.__pickerCalls.push(call);
       return nativePicker.apply(window, options).then((handles) => { call.files = handles.map(({ name }) => name); return handles; },
         (error) => { call.error = `${error.name}: ${error.message}`; throw error; });
-    } : async () => {
-      const name = window.__pickerQueue.shift() ?? 'reference.wav';
-      return [{ getFile: async () => new File([await (await fetch(`/e2e-fixture/${name}`)).arrayBuffer()], name) }];
+    } : async (options) => {
+      // an entry of the queue is one name, or the names picked together in a chooser that takes several
+      const names = [window.__pickerQueue.shift() ?? 'reference.wav'].flat();
+      window.__pickerCalls.push({ multiple: options?.multiple === true, files: names });
+      return names.map((name) => ({ name, getFile: async () => new File([await (await fetch(`/e2e-fixture/${name}`)).arrayBuffer()], name) }));
     };
     // a build without the File System Access API falls back to an <input type=file>, which no script can fill
     window.__pickerStubbed = true;
@@ -309,7 +311,9 @@ export const newPage = async (context, { gpu = Backend === 'webgpu', realPicker 
         this.__log?.posted.push({ type: message?.type, at: performance.now() });
         // SM_THREADS: the load names ORT's thread count, as the worker's `load` message allows; the UI itself never does
         if (this.__log && threads && message?.type === 'load') message = { ...message, threads };
-        if (this.__log && runSteps !== null && message?.type === 'run' && message.feeds.steps !== undefined) message = { ...message, feeds: { ...message.feeds, steps: [runSteps] } };
+        // window.__runSteps does the same from inside a check, for the runs after it is set
+        const cut = window.__runSteps ?? runSteps;
+        if (this.__log && cut !== null && message?.type === 'run' && message.feeds.steps !== undefined) message = { ...message, feeds: { ...message.feeds, steps: [cut] } };
         // what a run was fed, by input name, for the dataset of the run
         if (this.__log && message?.type === 'run') window.__runs.push({ feeds: message.feeds, backend: message.backend, url: this.__url });
         return super.postMessage(message, ...rest);
