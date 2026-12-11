@@ -12,7 +12,8 @@ The host follows the v2 bundle contract; `../packages/app/studio/public/sound-ma
 | `surge-xt-webclap/` | Builds Surge XT 1.3.4 with its editor as the WCLAP bundle the feature loads |
 | `bundle/` | The published model bundle: `fetch.mjs` downloads and verifies the release `bundle.pin` names |
 | `e2e/opendaw/` | The browser checks and their runner, `run.sh` |
-| `../packages/app/studio/src/service/SoundMatch.ts` | The service: the start project, the plugin and model downloads, run a match, apply it |
+| `../packages/app/studio/src/service/SoundMatch.ts` | The service: the synth registry, the start project, the plugin and model downloads, run a match, apply it |
+| `../packages/app/studio/public/sound-match/synths.json` | The registry: the one place a synth is named. Surge XT 1.3.4 is its only row |
 | `../packages/app/studio/src/ui/devices/audio-effects/SoundMatchDialog.tsx` | The options dialog, generated from the bundle's inputs |
 | `../packages/app/studio/src/ui/devices/audio-effects/WclapDeviceEditor.tsx` | Upstream's device editor, with the Sound Match menu and the one-click load |
 | `../packages/app/studio/src/sound-match/` | The inference worker's entry and its render stage: the plugin hosted by openDAW's `WclapBridges` inside the worker; the unit tests of both (`host.unit.test.mjs`, `BridgeRender.test.ts`) |

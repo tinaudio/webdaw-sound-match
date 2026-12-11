@@ -22,29 +22,12 @@ export type Choice = { settings: SoundMatch.Settings, sourceName: string, note: 
 const AudioTypes: Array<FilePickerAcceptType> =
     [{description: "Audio", accept: {"audio/*": [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aif", ".aiff"]}}]
 
-// How a value input is shown, by its name. The manifest gives a value input a name and a default only, so the
-// captions and ranges of the inputs synth-setter's exporter writes (SOLVE_INPUTS in export.py) are listed here; an
-// input that is not listed gets its name and a number field without a range.
-type Presentation = { label: string, control: "toggle" | "int" | "float", min?: number, max?: number }
-const Presentations: Readonly<Record<string, Presentation>> = {
-    steps: {label: "Steps", control: "int", min: 1, max: 20_000},
-    content_cfg: {label: "Content guidance", control: "float", min: 0, max: 200},
-    sketch_cfg: {label: "Sketch guidance", control: "float", min: 0, max: 200},
-    use_content: {label: "Use the content sound", control: "toggle"},
-    use_sketch: {label: "Use the sketch sound", control: "toggle"},
-    keep_loudness: {label: "Sketch: keep loudness", control: "toggle"},
-    keep_centroid: {label: "Sketch: keep brightness", control: "toggle"},
-    keep_pitch: {label: "Sketch: keep pitch", control: "toggle"},
-    keep_mel: {label: "Sketch: keep spectrum", control: "toggle"},
-    draw_note: {label: "Draw the note by hand", control: "toggle"},
-    note_pitch: {label: "Note pitch (MIDI)", control: "int", min: 0, max: 127},
-    note_start: {label: "Note start (s)", control: "float", min: 0, max: 4},
-    note_end: {label: "Note end (s)", control: "float", min: 0, max: 4},
-    note_loudness: {label: "Note loudness", control: "float", min: -1, max: 1},
-    note_centroid: {label: "Note brightness", control: "float", min: -1, max: 1}
-}
-const presentationOf = ({name, default: initial}: SoundMatch.Input): Presentation =>
-    Presentations[name] ?? {label: name, control: Number.isInteger(initial ?? 0) ? "int" : "float"}
+// How a value input is shown. The manifest gives it a name and a default only, so its caption and range come from
+// the synth's row (`controls`, by input name); an input the row does not list gets its name and a number field
+// without a range.
+type Presentation = SoundMatch.Presentation
+const presentationOf = (synth: SoundMatch.Synth, {name, default: initial}: SoundMatch.Input): Presentation =>
+    synth.controls[name] ?? {label: name, control: Number.isInteger(initial ?? 0) ? "int" : "float"}
 // the gaussianNoise helper seeds a 32-bit generator
 const SeedField: Presentation = {label: "Seed", control: "int", min: 0, max: 0xFFFFFFFF}
 
@@ -66,18 +49,20 @@ const refusal = ({label, control, min, max}: Presentation, value: number): strin
     return undefined
 }
 
-// The choices of the last match, offered again by the next dialog; a file or value is kept by its input's name
+// The choices of the last match, offered again by the next dialog; a file or value is kept by its input's name,
+// per synth (by CLAP id): two bundles may name an input alike
+type Kept = { files: Map<string, File>, values: Map<string, number> }
 const remembered = {
-    files: new Map<string, File>(),
-    values: new Map<string, number>(),
+    inputs: new Map<string, Kept>(),
     seed: SoundMatch.DefaultSeed,
     backend: "auto" as SoundMatch.Backend,
     threads: SoundMatch.DefaultThreads
 }
 const ThreadsGuard = {guard: (count: number): number => clamp(Math.round(count), 1, SoundMatch.MaxThreads)}
 
-const open = async (onMatch: Procedure<Choice>): Promise<void> => {
-    const inputs = await SoundMatch.bundleInputs()
+const open = async (synth: SoundMatch.Synth, onMatch: Procedure<Choice>): Promise<void> => {
+    const inputs = await SoundMatch.bundleInputs(synth)
+    const kept: Kept = remembered.inputs.get(synth.clapId) ?? {files: new Map(), values: new Map()}
     const lifecycle = new Terminator()
     const value = <T, >(initial: T) => new DefaultObservableValue<T>(initial)
     const backend = value<SoundMatch.Backend>(remembered.backend)
@@ -87,11 +72,11 @@ const open = async (onMatch: Procedure<Choice>): Promise<void> => {
     const audioInputs = inputs.filter(input => input.kind === "audio")
     const first = audioInputs.at(0)
     const files = new Map<string, File>(audioInputs.flatMap(({name}) => {
-        const file = remembered.files.get(name)
+        const file = kept.files.get(name)
         return isDefined(file) ? [[name, file] as const] : []
     }))
     const values = inputs.filter(input => input.kind === "value").map(input => ({
-        input, shown: presentationOf(input), model: value(remembered.values.get(input.name) ?? input.default ?? 0)
+        input, shown: presentationOf(synth, input), model: value(kept.values.get(input.name) ?? input.default ?? 0)
     }))
 
     const error: HTMLElement = (<div className="error"/>)
@@ -124,7 +109,7 @@ const open = async (onMatch: Procedure<Choice>): Promise<void> => {
             note.textContent = ""
             error.textContent = ""
             SoundMatch.readSound(file).then(sound => {
-                if (files.get(name) === file) {note.textContent = sound.note}
+                if (files.get(name) === file) {note.textContent = SoundMatch.unheard(synth, sound)}
             }, (reason: Error) => {
                 if (files.get(name) !== file) {return}
                 files.delete(name)
@@ -170,11 +155,12 @@ const open = async (onMatch: Procedure<Choice>): Promise<void> => {
         for (const [name, file] of files) {
             const sound = await SoundMatch.readSound(file)
             audio[name] = sound.bytes
-            if (sound.note.length > 0) {notes.push(`${file.name}: ${sound.note}`)}
+            const unheard = SoundMatch.unheard(synth, sound)
+            if (unheard.length > 0) {notes.push(`${file.name}: ${unheard}`)}
         }
         // kept for the next dialog only once every file has been read and decoded
-        remembered.files = new Map(files)
-        remembered.values = new Map(values.map(({input, model}) => [input.name, model.getValue()]))
+        const chosen = new Map(values.map(({input, model}) => [input.name, model.getValue()]))
+        remembered.inputs.set(synth.clapId, {files: new Map(files), values: chosen})
         remembered.seed = seed.getValue()
         remembered.backend = backend.getValue()
         remembered.threads = threads.getValue()
@@ -182,7 +168,7 @@ const open = async (onMatch: Procedure<Choice>): Promise<void> => {
             sourceName: source?.name ?? "noise", note: notes.join("; "),
             settings: {
                 sound: isDefined(source) ? audio[first?.name ?? ""] : new ArrayBuffer(0), audio,
-                values: Object.fromEntries(remembered.values), seed: remembered.seed, backend: remembered.backend,
+                values: Object.fromEntries(chosen), seed: remembered.seed, backend: remembered.backend,
                 threads: remembered.threads
             }
         }

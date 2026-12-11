@@ -5,6 +5,7 @@ holds no model constant.
 
 | Path | What it is | Licence |
 | --- | --- | --- |
+| `synths.json` | The synths Sound Match is offered for, one row each: `name`, `clapId`, `plugin` (the digest file beside the plugin bundle), `model` (the bundle's directory), `clip` (the sample rate and length a prediction is rendered to), `controls` (caption, control and range of the bundle's value inputs, by input name). The one place a synth is named; a second synth is a second row | this repository's |
 | `host.mjs` | The contract as pure functions: manifest, input and event checks, the frame rule, each with its error code | this repository's |
 | `host/worker.mjs` | The run: fetch and verify the bundle, run its graphs in order, check the events, render | this repository's |
 | `host/audio.mjs`, `noise.mjs` | Decode a sound to an input's rate and length; seeded normal noise | GPL-3.0 (synth-setter) |

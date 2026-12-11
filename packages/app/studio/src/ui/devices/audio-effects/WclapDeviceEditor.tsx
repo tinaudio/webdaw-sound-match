@@ -250,22 +250,22 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         engine.wclapRetry(url)
         select(url, chosen.unwrap())
     }
-    const useSoundMatchPlugin = (): void => {
+    const useSoundMatchPlugin = (synth: SoundMatch.Synth): void => {
         const generation = ++pick.generation
         vendorLabel.classList.remove("failed")
         vendorLabel.textContent = "Loading…"
         const downloading = ({message}: SoundMatch.Progress): void => {
             if (generation === pick.generation) {vendorLabel.textContent = message}
         }
-        Promise.all([SoundMatch.storePlugin(downloading), SoundMatch.basePreset()])
+        Promise.all([SoundMatch.storePlugin(synth, downloading), SoundMatch.basePreset(synth)])
             .then(([url, preset]) => {
                 if (generation !== pick.generation) {return}
                 engine.wclapRetry(url)
                 const previous = state.info?.name
                 editing.modify(() => {
-                    WclapStates.select(adapter.box, url, SoundMatch.ClapId)
+                    WclapStates.select(adapter.box, url, synth.clapId)
                     adapter.box.pluginState.setValue(preset)
-                    WclapStates.name(project, adapter.box, previous, SoundMatch.PluginName)
+                    WclapStates.name(project, adapter.box, previous, synth.name)
                 })
                 refreshStored()
             })
@@ -273,16 +273,21 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
                 if (generation !== pick.generation) {return}
                 vendorLabel.classList.add("failed")
                 vendorLabel.textContent = `Failed: ${error}`
-                RuntimeNotifier.notify({message: `Could not load ${SoundMatch.PluginName}: ${error}`, icon: "Warning"})
+                RuntimeNotifier.notify({message: `Could not load ${synth.name}: ${error}`, icon: "Warning"})
             })
     }
     const runSoundMatch = async (settings: SoundMatch.Settings, sourceName: string, note: string): Promise<void> => {
         if (!(adapter instanceof WclapInstrumentBoxAdapter)) {return}
-        const blocked = SoundMatch.blocked(adapter)
-        if (blocked.nonEmpty()) {
+        const held = SoundMatch.synthOf(adapter.box.clapId.getValue())
+        const blocked = held.match({
+            none: () => Option.wrap("the device holds no plugin Sound Match knows"),
+            some: synth => SoundMatch.blocked(adapter, synth)
+        })
+        if (held.isEmpty() || blocked.nonEmpty()) {
             RuntimeNotifier.notify({message: `Sound Match failed: ${blocked.unwrap("blocked")}`, icon: "Warning"})
             return
         }
+        const synth = held.unwrap("held")
         const abort = new AbortController()
         const fraction = new DefaultObservableValue(0.0)
         const dialog = RuntimeNotifier.progress({
@@ -292,10 +297,10 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
             dialog.message = message
             fraction.setValue(done ?? 0.0)
         }
-        const result = await Promises.tryCatch(SoundMatch.run(settings, adapter.box.url.getValue(), show, abort.signal)
+        const result = await Promises.tryCatch(SoundMatch.run(synth, settings, adapter.box.url.getValue(), show, abort.signal)
             .then(async match => {
                 show({message: "Loading the matched device…", fraction: 1.0})
-                return {match, applied: await SoundMatch.apply(project, adapter, match, sourceName, abort.signal)}
+                return {match, applied: await SoundMatch.apply(project, adapter, synth, match, sourceName, abort.signal)}
             }))
         dialog.terminate()
         fraction.terminate()
@@ -324,7 +329,8 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
             RuntimeNotifier.notify({message: `Sound Match failed: ${SoundMatch.explain(read.error)}`, icon: "Warning"})
             return
         }
-        await runSoundMatch(SoundMatch.demoSettings(read.value.bytes), files[0].name, read.value.note)
+        const unheard = SoundMatch.synthOf(adapter.clapIdField.getValue()).mapOr(synth => SoundMatch.unheard(synth, read.value), "")
+        await runSoundMatch(SoundMatch.demoSettings(read.value.bytes), files[0].name, unheard)
     }
     const audition = (pick: (sounds: SoundMatch.Audition) => Option<ReadonlyArray<Float32Array>>): void => {
         SoundMatch.auditionOf(uuidString).ifSome(sounds => pick(sounds).ifSome(channels => {
@@ -346,24 +352,24 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
             .setTriggerProcedure(() => {soundMatch()}),
         MenuItem.default({label: "Match with options...", separatorBefore: true})
             .setTriggerProcedure(() => {
-                SoundMatchDialog.open(({settings, sourceName, note}) => {runSoundMatch(settings, sourceName, note)})
-                    .catch(error => RuntimeNotifier.notify({
-                        message: `Sound Match failed: ${SoundMatch.explain(error)}`, icon: "Warning"
-                    }))
+                SoundMatch.synthOf(adapter.clapIdField.getValue()).ifSome(synth =>
+                    SoundMatchDialog.open(synth, ({settings, sourceName, note}) => {runSoundMatch(settings, sourceName, note)})
+                        .catch(error => RuntimeNotifier.notify({
+                            message: `Sound Match failed: ${SoundMatch.explain(error)}`, icon: "Warning"
+                        })))
             })
     ))
-    // an instrument that holds no plugin offers this build in one click; the download shows on the device
-    const loadSoundMatchGroup: HTMLElement = (
-        <div className="group hidden">
-            <Button lifecycle={lifecycle}
-                    onClick={useSoundMatchPlugin}
-                    appearance={{
-                        framed: true, cursor: "pointer", color: Colors.green,
-                        tooltip: "Download the plugin once (263 MB) and load it into this device"
-                    }}>
-                <span className="button-label">Load {SoundMatch.PluginName}</span>
-            </Button>
-        </div>
+    // an instrument that holds no plugin offers each synth's plugin in one click; the download shows on the device
+    const loadSoundMatchGroup: HTMLElement = <div className="group hidden"/>
+    const loadButton = (synth: SoundMatch.Synth, megabytes: Option<number>): HTMLElement => (
+        <Button lifecycle={lifecycle}
+                onClick={() => useSoundMatchPlugin(synth)}
+                appearance={{
+                    framed: true, cursor: "pointer", color: Colors.green,
+                    tooltip: `Download the plugin once${megabytes.mapOr(size => ` (${size} MB)`, "")} and load it into this device`
+                }}>
+            <span className="button-label">Load {synth.name}</span>
+        </Button>
     )
     const soundMatchGroup: HTMLElement = (
         <div className="group hidden">
@@ -376,6 +382,19 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
             </MenuButton>
         </div>
     )
+    const showSoundMatch = (): void => {
+        const clapId = adapter.clapIdField.getValue()
+        soundMatchGroup.classList.toggle("hidden", adapter.type !== "instrument" || SoundMatch.synthOf(clapId).isEmpty())
+        loadSoundMatchGroup.classList.toggle("hidden", adapter.type !== "instrument" || clapId.length > 0)
+    }
+    // a plugin that is not built has no digest and so no size: its Load click reports that
+    SoundMatch.synths()
+        .then(synths => Promise.all(synths.map(async synth =>
+            loadButton(synth, Option.wrap(await SoundMatch.pluginSize(synth).catch(() => undefined))))))
+        .then(buttons => {
+            loadSoundMatchGroup.replaceChildren(...buttons)
+            showSoundMatch()
+        }, (reason: unknown) => console.warn(reason))
     // The hub notifies per child, so an earlier child's notification sees later children without an adapter yet
     const parameterOf = (paramBox: WclapParameterBox): Optional<AutomatableParameterFieldAdapter> =>
         adapter.parameters.parameters().find(parameter => parameter.address.equals(paramBox.value.address))
@@ -509,12 +528,12 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
                             engine.wclapRetry(url)
                             select(url, info)
                         })))),
-            MenuItem.default({
-                label: SoundMatch.PluginName, separatorBefore: true, hidden: kind !== "instrument",
+            ...SoundMatch.known().map((synth, index) => MenuItem.default({
+                label: synth.name, separatorBefore: index === 0, hidden: kind !== "instrument",
                 selectable: adapter.box.parameters.pointerHub.isEmpty(),
-                checked: adapter.clapIdField.getValue() === SoundMatch.ClapId
-            }).setTriggerProcedure(useSoundMatchPlugin),
-            MenuItem.default({label: "Import WebCLAP..."})
+                checked: adapter.clapIdField.getValue() === synth.clapId
+            }).setTriggerProcedure(() => useSoundMatchPlugin(synth))),
+            MenuItem.default({label: "Import WebCLAP...", separatorBefore: SoundMatch.known().length === 0})
                 .setTriggerProcedure(() => {
                     pick.generation++
                     browse()
@@ -727,8 +746,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         }, {capture: true}),
         adapter.clapIdField.catchupAndSubscribe(field => {
             pluginButtons.classList.toggle("hidden", field.getValue().length === 0)
-            soundMatchGroup.classList.toggle("hidden", adapter.type !== "instrument" || field.getValue() !== SoundMatch.ClapId)
-            loadSoundMatchGroup.classList.toggle("hidden", adapter.type !== "instrument" || field.getValue().length > 0)
+            showSoundMatch()
             showPlugin()
         }),
         adapter.urlField.subscribe(showPlugin),

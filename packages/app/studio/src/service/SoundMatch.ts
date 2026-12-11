@@ -1,16 +1,30 @@
-import {asInstanceOf, Exec, isDefined, isInstanceOf, isNotNull, Option, panic, Procedure, Provider, Strings, Terminable, Terminator, tryCatch, UUID} from "@opendaw/lib-std"
+import {Arrays, asInstanceOf, Exec, isDefined, isInstanceOf, isNotNull, Option, Optional, panic, Procedure, Provider, Strings, Terminable, Terminator, tryCatch, UUID} from "@opendaw/lib-std"
 import {BoxEditing, EditingCheckpoint} from "@opendaw/lib-box"
 import {WclapInstrumentBox} from "@opendaw/studio-boxes"
 import {InstrumentFactories, ProjectQueries, WclapInstrumentBoxAdapter} from "@opendaw/studio-adapters"
 import {Project, WclapBundles, WclapStorage} from "@opendaw/studio-core"
 
-// Runs a v2 inference bundle against the bundled Surge XT WCLAP.
+// Runs a v2 inference bundle against the plugin it names.
 // The worker runs the bundle's graphs and renders the events they return with the plugin on the track.
-// Nothing here names a model input.
+// Nothing here names a synth, a plugin or a model input: the synths are the rows of public/sound-match/synths.json.
 export namespace SoundMatch {
-    // the id surge-xt-webclap/port/dsp_main.cpp declares: this pinned 1.3.4 build, not any Surge XT
-    export const ClapId = "com.tinaudio.surge-xt-134"
-    export const PluginName = "Surge XT 1.3.4 (Sound Match)"
+    // One row of synths.json; `plugin` and `model` are paths beside it
+    export type Synth = {
+        // the device's label, its Load button and its menu entry
+        name: string
+        // clap_plugin_descriptor.id: a device that holds it is offered Sound Match
+        clapId: string
+        // the digest file the plugin's build wrote beside its bundle
+        plugin: string
+        // the directory of the v2 bundle
+        model: string
+        // the clip a prediction is rendered to: host policy under the contract, chosen per synth
+        clip: Clip
+        // how the dialog shows the bundle's value inputs, by input name: captions and ranges are host policy too
+        controls: Readonly<Record<string, Presentation>>
+    }
+    export type Clip = { sampleRate: number, frames: number }
+    export type Presentation = { label: string, control: "toggle" | "int" | "float", min?: number, max?: number }
 
     // the bundle's output as the worker checked it: two lists of CLAP events, times in frames of the render
     export type ParameterEvent = { param_id: number, value: number, time: number }
@@ -39,8 +53,8 @@ export namespace SoundMatch {
         // ORT's WASM thread count; a match that names another count than the loaded model's loads it again
         threads?: number
     }
-    // a reference sound as read from its file: `note` says what of it the model will not hear
-    export type Sound = { bytes: ArrayBuffer, seconds: number, note: string }
+    // a reference sound as read from its file
+    export type Sound = { bytes: ArrayBuffer, seconds: number }
     // a failure the worker named by its contract code (public/sound-match/host.mjs)
     export class MatchError extends Error {
         constructor(readonly code: string, message: string) {super(message)}
@@ -51,6 +65,7 @@ export namespace SoundMatch {
         // the predicted patch as the plugin's own CLAP state, saved in the worker after it applied the two lists
         state: Int8Array
         sampleRate: number
+        frames: number
         backend: string
         seconds: number
         audition: Audition
@@ -77,16 +92,14 @@ export namespace SoundMatch {
         | { type: "error", code: string | null, message: string }
         | { type: "complete", record: MatchRecord }
     type MatchRecord = {
-        backend: string, state: Uint8Array, sampleRate: number, events: Events, audio: ReadonlyArray<ReadonlyArray<number>>
+        backend: string, state: Uint8Array, sampleRate: number, frames: number, events: Events,
+        audio: ReadonlyArray<ReadonlyArray<number>>
     }
     type Helpers = {
         decodeAudio: (buffer: ArrayBuffer, sampleRate: number, frames: number) => Promise<Array<Float32Array>>
         gaussianNoise: (seed: number, length: number) => Float32Array
     }
 
-    // host policy: the clip the prediction is rendered to
-    export const SampleRate = 44100
-    export const Frames = 176400
     const Root = `${location.origin}/sound-match`
     const ModuleFile = "module.wasm"
     // synth.tinaudio.com's default
@@ -102,17 +115,18 @@ export namespace SoundMatch {
     export const MaxSoundBytes = 512 * 1024 * 1024
     // a download outlives the match that started it: whoever asks while it runs joins it and hears its progress
     type Download<T> = { result: Promise<T>, listeners: Set<Procedure<Progress>> }
+    // `manifests` by bundle directory, `plugins` by CLAP id, `models` by bundle directory
     const session: {
-        worker?: Worker, manifest?: Promise<Loaded>, threads?: number, plugin?: Download<string>, model?: Download<void>,
-        queue: Promise<unknown>, pending: Set<Procedure<unknown>>
-    } = {queue: Promise.resolve(), pending: new Set()}
+        worker?: Worker, threads?: number, manifests: Map<string, Promise<Loaded>>, plugins: Map<string, Download<string>>,
+        models: Map<string, Download<void>>, queue: Promise<unknown>, pending: Set<Procedure<unknown>>
+    } = {manifests: new Map(), plugins: new Map(), models: new Map(), queue: Promise.resolve(), pending: new Set()}
 
     // EngineHost.onWorkerDeath: the worker is gone, every waiting call is rejected, the next match builds a new one
     const onWorkerDeath = (worker: Worker, reason: string): void => {
         if (session.worker !== worker) {return}
         worker.terminate()
         session.worker = undefined
-        session.manifest = undefined
+        session.manifests.clear()
         const pending = Array.from(session.pending)
         session.pending.clear()
         pending.forEach(reject => reject(new Error(reason)))
@@ -167,24 +181,87 @@ export namespace SoundMatch {
         return {listeners, result: start(update => listeners.forEach(listener => listener(update))).finally(clear)}
     }
 
-    const PluginDigest = "plugin-ui/surge-xt-1.3.4.wclap.json"
-    const field = (source: unknown, key: string): string => {
+    const field = (source: unknown, key: string, file: string): string => {
         const value: unknown = typeof source === "object" && isNotNull(source) ? Reflect.get(source, key) : undefined
-        return typeof value === "string" ? value : panic(`${PluginDigest} has no ${key}`)
+        return typeof value === "string" ? value : panic(`${file} has no ${key}`)
     }
 
-    // What surge-xt-webclap/build.sh wrote next to the bundle. A missing file is a 404 or the dev server's SPA page.
-    const pluginDigest = async (): Promise<{ file: string, sha256: string, bytes: number, clapId: string, version: string }> => {
-        const response = await fetch(`${Root}/${PluginDigest}`)
-        const missing = response.status === 404 || (response.headers.get("content-type") ?? "").startsWith("text/html")
-        if (missing) {return panic("the Surge XT 1.3.4 bundle is not built (surge-xt-webclap/build.sh)")}
-        if (!response.ok) {return panic(`HTTP ${response.status}: ${PluginDigest}`)}
-        const digest: unknown = await response.json()
+    const Registry = "synths.json"
+    const count = (source: unknown, key: string): number => {
+        const value: unknown = typeof source === "object" && isNotNull(source) ? Reflect.get(source, key) : undefined
+        return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : panic(`${Registry} has no clip.${key}`)
+    }
+    const clipOf = (source: unknown): Clip => ({sampleRate: count(source, "sampleRate"), frames: count(source, "frames")})
+    const Controls = ["toggle", "int", "float"] as const
+    const presentationOf = (source: unknown): Presentation => {
+        const named = field(source, "control", Registry)
+        const bound = (key: string): Optional<number> => {
+            const value: unknown = Reflect.get(Object(source), key)
+            return typeof value === "number" ? value : undefined
+        }
         return {
-            file: field(digest, "file"), sha256: field(digest, "sha256"), clapId: field(digest, "clapId"),
-            version: field(digest, "version"), bytes: Number(Reflect.get(Object(digest), "bytes") ?? 0) || 0
+            label: field(source, "label", Registry), min: bound("min"), max: bound("max"),
+            control: Controls.find(control => control === named) ?? panic(`${Registry} has an unknown control ${named}`)
         }
     }
+    const controlsOf = (source: unknown): Readonly<Record<string, Presentation>> => Object.fromEntries(
+        Object.entries(Object(source ?? {})).map(([name, shown]) => [name, presentationOf(shown)]))
+    const registry: { loading?: Promise<ReadonlyArray<Synth>>, synths: ReadonlyArray<Synth> } = {synths: Arrays.empty()}
+    const readRegistry = async (): Promise<ReadonlyArray<Synth>> => {
+        const response = await fetch(`${Root}/${Registry}`)
+        if (!response.ok) {return panic(`HTTP ${response.status}: ${Registry}`)}
+        const rows: unknown = await response.json()
+        if (!Array.isArray(rows)) {return panic(`${Registry} is not a list`)}
+        registry.synths = rows.map((row: unknown): Synth => ({
+            name: field(row, "name", Registry), clapId: field(row, "clapId", Registry),
+            plugin: field(row, "plugin", Registry), model: field(row, "model", Registry),
+            clip: clipOf(Reflect.get(Object(row), "clip")), controls: controlsOf(Reflect.get(Object(row), "controls"))
+        }))
+        return registry.synths
+    }
+
+    // The synths this studio can match, read once; a failed read is tried again by the next call
+    export const synths = (): Promise<ReadonlyArray<Synth>> => {
+        if (!isDefined(registry.loading)) {
+            const loading = readRegistry()
+            registry.loading = loading
+            loading.catch(() => {registry.loading = undefined})
+        }
+        return registry.loading
+    }
+
+    // The synths read so far: empty until `synths` has answered
+    export const known = (): ReadonlyArray<Synth> => registry.synths
+
+    // The synth whose plugin a device holds, None before the registry is read and for any other plugin
+    export const synthOf = (clapId: string): Option<Synth> =>
+        Option.wrap(registry.synths.find(synth => synth.clapId === clapId))
+
+    // a file of the synth's bundle, as a path under Root
+    const modelPath = ({model}: Synth, file: string): string => `${model.endsWith("/") ? model : `${model}/`}${file}`
+
+    // What the plugin's build wrote next to its bundle. A missing file is a 404 or the dev server's SPA page.
+    const pluginDigest = async ({name, plugin}: Synth): Promise<{ file: string, sha256: string, bytes: number, clapId: string, version: string }> => {
+        const response = await fetch(`${Root}/${plugin}`)
+        const missing = response.status === 404 || (response.headers.get("content-type") ?? "").startsWith("text/html")
+        if (missing) {return panic(`the ${name} bundle is not built: ${plugin} is missing`)}
+        if (!response.ok) {return panic(`HTTP ${response.status}: ${plugin}`)}
+        const digest: unknown = await response.json()
+        return {
+            file: field(digest, "file", plugin), sha256: field(digest, "sha256", plugin), clapId: field(digest, "clapId", plugin),
+            version: field(digest, "version", plugin), bytes: Number(Reflect.get(Object(digest), "bytes") ?? 0) || 0
+        }
+    }
+
+    // The digest file as the synth's row expects it: the bundle of another plugin is refused
+    const builtPlugin = async (synth: Synth): Promise<{ file: string, sha256: string, bytes: number }> => {
+        const digest = await pluginDigest(synth)
+        return digest.clapId === synth.clapId
+            ? digest : panic(`${synth.plugin} holds ${digest.clapId}, not ${synth.clapId}: rebuild the plugin bundle`)
+    }
+
+    // The megabytes a first Load downloads, as the plugin's build counted them
+    export const pluginSize = async (synth: Synth): Promise<number> => Math.round((await pluginDigest(synth)).bytes / 1_000_000)
 
     const hex = (bytes: Uint8Array): string => Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("")
 
@@ -196,12 +273,11 @@ export namespace SoundMatch {
         return WclapStorage.urlOf(UUID.toString(bytes))
     }
 
-    const downloadPlugin = async (progress: Procedure<Progress>): Promise<string> => {
-        const {file, sha256, bytes, clapId} = await pluginDigest()
-        if (clapId !== ClapId) {return panic(`the bundle holds ${clapId}, not ${ClapId}: rebuild it (surge-xt-webclap/build.sh)`)}
+    const downloadPlugin = async (synth: Synth, progress: Procedure<Progress>): Promise<string> => {
+        const {file, sha256, bytes} = await builtPlugin(synth)
         const known = storageUrl(sha256)
         if (await WclapStorage.exists(WclapStorage.idOf(known))) {return known}
-        const archive = await download(`plugin-ui/${file}`, bytes, progress)
+        const archive = await download(`${synth.plugin.substring(0, synth.plugin.lastIndexOf("/") + 1)}${file}`, bytes, progress)
         if (hex(new Uint8Array(await crypto.subtle.digest("SHA-256", archive))) !== sha256) {return panic(`${file} does not match its digest`)}
         const url = await WclapStorage.store(archive)
         await WclapBundles.register(url, archive)
@@ -210,54 +286,63 @@ export namespace SoundMatch {
 
     // The bundle is downloaded once per browser profile: its digest names the stored copy. Callers while one download
     // runs share it.
-    export const storePlugin = (progress: Procedure<Progress>): Promise<string> => {
-        session.plugin = shared(session.plugin, progress, () => {session.plugin = undefined}, downloadPlugin)
-        return session.plugin.result
+    export const storePlugin = (synth: Synth, progress: Procedure<Progress>): Promise<string> => {
+        const running = shared(session.plugins.get(synth.clapId), progress, () => {session.plugins.delete(synth.clapId)},
+            report => downloadPlugin(synth, report))
+        session.plugins.set(synth.clapId, running)
+        return running.result
     }
 
-    const manifest = async (): Promise<Manifest> => {
-        const response = await fetch(`${Root}/model/manifest.json`)
+    const manifest = async (synth: Synth): Promise<Manifest> => {
+        const response = await fetch(`${Root}/${modelPath(synth, "manifest.json")}`)
         if (!response.ok) {return panic(`HTTP ${response.status}: model manifest`)}
         return response.json()
     }
 
     // public/sound-match/host/worker.mjs reads the model's files from this cache, by their manifest digests
     const ModelCache = "sound-match-model"
-    const downloadModel = async (progress: Procedure<Progress>): Promise<void> => {
-        const {graphs, state} = await manifest()
-        const files = [...graphs, state]
+    const filesOf = ({graphs, state}: Manifest): ReadonlyArray<FileEntry> => [...graphs, state]
+    const downloadModel = async (synth: Synth, progress: Procedure<Progress>): Promise<void> => {
+        const files = filesOf(await manifest(synth))
         const cache = await caches.open(ModelCache)
         const urlOf = ({sha256}: FileEntry): string => `${Root}/cache/${sha256}`
         for (const entry of files) {
             if (isDefined(await cache.match(urlOf(entry)))) {continue}
             // unchecked here: the worker checks every file against its digest and drops a copy that differs
-            await cache.put(urlOf(entry), new Response(await download(`model/${entry.file}`, entry.bytes, progress)))
+            await cache.put(urlOf(entry), new Response(await download(modelPath(synth, entry.file), entry.bytes, progress)))
         }
-        const current = new Set(files.map(urlOf))
+        // one cache for every synth: a file is dropped when no synth's bundle names it
+        const others = await Promise.all(registry.synths.filter(other => other !== synth)
+            .map(other => manifest(other).then(filesOf, () => Arrays.empty<FileEntry>())))
+        const current = new Set([...files, ...others.flat()].map(urlOf))
         for (const {url} of await cache.keys()) {if (!current.has(url)) {await cache.delete(url)}}
     }
 
     // The model's files, downloaded once per browser profile into the cache the worker loads from. It runs outside
     // the worker, so a cancelled match (which ends the worker) neither stops a download nor loses a finished one.
     // Whatever fails here is left to the worker, which downloads for itself and names the failure by the contract.
-    const storeModel = (progress: Procedure<Progress>): Promise<void> => {
+    const storeModel = (synth: Synth, progress: Procedure<Progress>): Promise<void> => {
         if (!("caches" in globalThis)) {return Promise.resolve()}
-        session.model = shared(session.model, progress, () => {session.model = undefined}, downloadModel)
-        return session.model.result.catch(() => {})
+        const running = shared(session.models.get(synth.model), progress, () => {session.models.delete(synth.model)},
+            report => downloadModel(synth, report))
+        session.models.set(synth.model, running)
+        return running.result.catch(() => {})
     }
 
-    // The inputs the bundle declares, read from its manifest without loading the model
-    export const bundleInputs = async (): Promise<ReadonlyArray<Input>> => (await manifest()).inputs
+    // The inputs the synth's bundle declares, read from its manifest without loading the model
+    export const bundleInputs = async (synth: Synth): Promise<ReadonlyArray<Input>> => (await manifest(synth)).inputs
 
     // The bundle's state file: the plugin state a device starts from, which the plugin itself parses
-    export const basePreset = async (): Promise<Int8Array> =>
-        new Int8Array(await fetchBytes(`model/${(await manifest()).state.file}`))
+    export const basePreset = async (synth: Synth): Promise<Int8Array> =>
+        new Int8Array(await fetchBytes(modelPath(synth, (await manifest(synth)).state.file)))
 
-    // The bundle this browser stored before, with the base preset: what a device needs to hold the plugin without a download
-    const storedPlugin = async (): Promise<Option<{ url: string, preset: Int8Array }>> => {
-        const url = storageUrl((await pluginDigest()).sha256)
-        if (!await WclapStorage.exists(WclapStorage.idOf(url))) {return Option.None}
-        return Option.wrap({url, preset: await basePreset()})
+    // The first synth whose bundle this browser stored before, with its base preset: a device that needs no download
+    const storedPlugin = async (): Promise<Option<{ synth: Synth, url: string, preset: Int8Array }>> => {
+        for (const synth of await synths()) {
+            const url = storageUrl((await pluginDigest(synth)).sha256)
+            if (await WclapStorage.exists(WclapStorage.idOf(url))) {return Option.wrap({synth, url, preset: await basePreset(synth)})}
+        }
+        return Option.None
     }
 
     type StartHost = { newProject: Provider<Promise<void>>, projectProfileService: { getValue: Provider<Option<{ project: Project }>> } }
@@ -272,11 +357,11 @@ export namespace SoundMatch {
         const {editing, api} = profile.unwrap("profile").project
         editing.modify(() => {
             const device = asInstanceOf(api.createInstrument(InstrumentFactories.Wclap).instrumentBox, WclapInstrumentBox)
-            stored.ifSome(({url, preset}) => {
+            stored.ifSome(({synth, url, preset}) => {
                 device.url.setValue(url)
-                device.clapId.setValue(ClapId)
+                device.clapId.setValue(synth.clapId)
                 device.pluginState.setValue(preset)
-                device.label.setValue(PluginName)
+                device.label.setValue(synth.name)
             })
         }, false)
         // the start state is nothing to undo and nothing to save
@@ -327,20 +412,21 @@ export namespace SoundMatch {
         return worker
     }
 
-    const load = (progress: Procedure<Stage>, threads: number): { worker: Worker, manifest: Promise<Loaded> } => {
+    // `root` is the bundle's directory: the worker keeps every bundle it loaded, by that url
+    const load = (root: string, progress: Procedure<Stage>, threads: number): { worker: Worker, manifest: Promise<Loaded> } => {
         // ORT sizes its thread pool once per worker
         if (isDefined(session.worker) && session.threads !== threads) {onWorkerDeath(session.worker, "thread count changed")}
         const worker = session.worker ?? create()
         session.worker = worker
         session.threads = threads
-        if (!isDefined(session.manifest)) {
-            const manifest = exchange(worker, {type: "load", threads}, [], progress,
-                reply => reply.type === "ready" ? {manifest: reply.manifest, feeds: reply.feeds} : undefined)
-            session.manifest = manifest
-            // a failed load can leave ORT's runtime half-built in the worker: the next match starts a new one
-            manifest.catch(reason => onWorkerDeath(worker, String(reason)))
-        }
-        return {worker, manifest: session.manifest}
+        const known = session.manifests.get(root)
+        if (isDefined(known)) {return {worker, manifest: known}}
+        const manifest = exchange(worker, {type: "load", threads, root}, [], progress,
+            reply => reply.type === "ready" ? {manifest: reply.manifest, feeds: reply.feeds} : undefined)
+        session.manifests.set(root, manifest)
+        // a failed load can leave ORT's runtime half-built in the worker: the next match starts a new one
+        manifest.catch(reason => onWorkerDeath(worker, String(reason)))
+        return {worker, manifest}
     }
 
     // NeuralDemux's session load: what cannot be stopped is left to finish, the caller stops waiting for it
@@ -357,16 +443,17 @@ export namespace SoundMatch {
 
     // The module of the bundle the device runs. The digest file describes the bundle built here, so a device on
     // another stored bundle is refused; the worker checks the module's descriptor against the model bundle.
-    const moduleOf = async (url: string): Promise<Uint8Array> => {
-        const {sha256, clapId} = await pluginDigest()
-        if (clapId !== ClapId) {return panic(`the bundle holds ${clapId}, not ${ClapId}: rebuild it (surge-xt-webclap/build.sh)`)}
+    const moduleOf = async (synth: Synth, url: string): Promise<Uint8Array> => {
+        const {sha256} = await builtPlugin(synth)
         if (storageUrl(sha256) !== url) {
-            return panic(`the device does not run the built ${PluginName} bundle: load the plugin again`)
+            return panic(`the device does not run the built ${synth.name} bundle: load the plugin again`)
         }
         const file = WclapBundles.file(await WclapBundles.fetch(url), ModuleFile)
         return isDefined(file) ? file.bytes : panic(`the plugin bundle has no ${ModuleFile}`)
     }
 
+    // decodeAudioData only says whether and how long: any rate
+    const ProbeRate = 44100
     const sounds = new WeakMap<File, Promise<Sound>>()
     const decodeSound = async (file: File): Promise<Sound> => {
         if (file.size === 0) {return panic(`${file.name} is empty.`)}
@@ -375,12 +462,20 @@ export namespace SoundMatch {
         }
         const bytes = await file.arrayBuffer().catch(() => panic(`Could not read ${file.name}.`))
         // decodeAudioData detaches what it is given
-        const decoded = await new OfflineAudioContext(1, 1, SampleRate).decodeAudioData(bytes.slice(0))
+        const decoded = await new OfflineAudioContext(1, 1, ProbeRate).decodeAudioData(bytes.slice(0))
             .catch(() => panic(`${file.name} is not a sound this browser can decode.`))
-        const seconds = decoded.duration
-        const heard = Frames / SampleRate
-        const note = seconds > heard + 0.05 ? `only the first ${heard} s of ${seconds.toFixed(0)} s are matched` : ""
-        return {bytes, seconds, note}
+        return {bytes, seconds: decoded.duration}
+    }
+
+    // the seconds of a sound each loaded bundle hears, by bundle directory: its longest audio input
+    const heard = new Map<string, number>()
+    const heardBy = (synth: Synth): number => heard.get(synth.model) ?? synth.clip.frames / synth.clip.sampleRate
+
+    // What of a sound the synth's model will not hear, empty when it hears all of it. Before the bundle's first load
+    // the graph's input length is unknown and the render clip's length stands in.
+    export const unheard = (synth: Synth, {seconds}: Sound): string => {
+        const taken = heardBy(synth)
+        return seconds > taken + 0.05 ? `only the first ${taken} s of ${seconds.toFixed(0)} s are matched` : ""
     }
 
     // A reference file checked before a match starts: read, within the size cap and decodable. Rejects with a
@@ -458,18 +553,22 @@ export namespace SoundMatch {
     }
 
     // `url` is the bundle of the device the match was started from: the worker renders with that plugin
-    export const run = (settings: Settings, url: string, progress: Procedure<Progress>,
+    export const run = (synth: Synth, settings: Settings, url: string, progress: Procedure<Progress>,
                         signal: AbortSignal): Promise<Result> => enqueue(async () => {
         signal.throwIfAborted()
         const {decodeAudio, gaussianNoise} = await helpers()
-        const module = await moduleOf(url)
-        await Promise.race([storeModel(progress), aborted(signal)])
-        const {worker, manifest: pending} = load(progress, settings.threads ?? DefaultThreads)
+        const module = await moduleOf(synth, url)
+        await Promise.race([storeModel(synth, progress), aborted(signal)])
+        const root = `${Root}/${modelPath(synth, "")}`
+        const {worker, manifest: pending} = load(root, progress, settings.threads ?? DefaultThreads)
         // a graph run cannot be interrupted: a cancel ends the worker, the next match builds a new one
         const cancel = (): void => onWorkerDeath(worker, "cancelled")
         signal.addEventListener("abort", cancel)
         const work = async (): Promise<Result> => {
             const {feeds} = await Promise.race([pending, aborted(signal)])
+            const lengths = feeds.filter(feed => feed.kind === "audio").map(feed => feed.dims[2] / (feed.sampleRate ?? NaN))
+            if (lengths.length > 0) {heard.set(synth.model, Math.max(...lengths))}
+            const {sampleRate, frames} = synth.clip
             // one decode per sound, rate and length, however many inputs take it
             const files: Array<ArrayBuffer> = []
             const decoded = new Map<string, Promise<Array<Float32Array>>>()
@@ -493,7 +592,7 @@ export namespace SoundMatch {
             const attempt = (backend: string): Promise<MatchRecord> => {
                 signal.throwIfAborted()
                 const clock = clocked(`${backend}/${values}`, progress)
-                return exchange(worker, {type: "run", feeds: given, module, sampleRate: SampleRate, frames: Frames, backend},
+                return exchange(worker, {type: "run", root, feeds: given, module, sampleRate, frames, backend},
                     [], clock.report, reply => reply.type === "complete" ? reply.record : undefined).finally(clock.stop)
             }
             const automatic = async () => await hasWebGpu()
@@ -506,10 +605,11 @@ export namespace SoundMatch {
                 : attempt("wasm")
             const record = await (settings.backend === "auto" ? automatic() : attempt(settings.backend))
             signal.throwIfAborted()
-            const reference = settings.sound.byteLength === 0
-                ? Option.None : Option.wrap(await clip(settings.sound, record.sampleRate, Frames))
+            // the reference as the model heard it, at the render's rate
+            const reference = settings.sound.byteLength === 0 ? Option.None
+                : Option.wrap(await clip(settings.sound, record.sampleRate, Math.round(heardBy(synth) * record.sampleRate)))
             return {
-                events: record.events, state: new Int8Array(record.state), sampleRate: record.sampleRate,
+                events: record.events, state: new Int8Array(record.state), sampleRate: record.sampleRate, frames: record.frames,
                 backend: record.backend, seconds: (performance.now() - started) / 1000,
                 audition: {match: record.audio.map(channel => Float32Array.from(channel)), reference, sampleRate: record.sampleRate}
             }
@@ -523,9 +623,9 @@ export namespace SoundMatch {
     })
 
     // why a match from this device cannot be applied, checked before the run and again before the device is created
-    export const blocked = (source: WclapInstrumentBoxAdapter): Option<string> => {
+    export const blocked = (source: WclapInstrumentBoxAdapter, synth: Synth): Option<string> => {
         if (!source.box.isAttached()) {return Option.wrap("the device was removed")}
-        if (source.box.clapId.getValue() !== ClapId) {return Option.wrap(`the device no longer holds ${PluginName}`)}
+        if (source.box.clapId.getValue() !== synth.clapId) {return Option.wrap(`the device no longer holds ${synth.name}`)}
         if (source.box.url.getValue().length === 0) {return Option.wrap("the device has no plugin bundle")}
         return Option.None
     }
@@ -561,9 +661,9 @@ export namespace SoundMatch {
     // A match is a new device on a new track after the source's, holding the predicted patch as plugin state. The
     // plugin loads it and reports every value, from which the engine's host creates the parameter boxes. One undo step,
     // committed once the plugin is ready and rolled back when it fails, is cancelled or takes too long.
-    export const apply = (project: Project, source: WclapInstrumentBoxAdapter, result: Result, name: string,
+    export const apply = (project: Project, source: WclapInstrumentBoxAdapter, synth: Synth, result: Result, name: string,
                           signal: AbortSignal): Promise<Applied> => {
-        const reason = blocked(source)
+        const reason = blocked(source, synth)
         if (reason.nonEmpty()) {return Promise.reject(new Error(reason.unwrap("reason")))}
         if (signal.aborted) {return Promise.reject(signal.reason)}
         const {editing, api, engine, captureDevices, tempoMap} = project
@@ -580,17 +680,17 @@ export namespace SoundMatch {
             const {audioUnitBox, instrumentBox, trackBox} = api.createInstrumentAt(InstrumentFactories.Wclap, api.insertionAfter(Option.wrap(sourceUnit)))
             const device = asInstanceOf(instrumentBox, WclapInstrumentBox)
             device.url.setValue(url)
-            device.clapId.setValue(ClapId)
+            device.clapId.setValue(synth.clapId)
             device.label.setValue(labelOf(project, name))
             device.pluginState.setValue(result.state)
             // the note the model plays the patch with, where the transport plays it from the start
-            const region = api.createNoteRegion({trackBox, position: 0, duration: pulses(Frames), name: device.label.getValue()})
+            const region = api.createNoteRegion({trackBox, position: 0, duration: pulses(result.frames), name: device.label.getValue()})
             const {notes} = result.events
             notes.filter(note => note.type === NoteOn).forEach(on => {
                 const off = notes.find(note => note.type === NoteOff && note.key === on.key && note.time >= on.time)
                 const start = pulses(on.time)
                 api.createNoteEvent({
-                    owner: region, position: start, duration: Math.max(1, pulses(off?.time ?? Frames) - start),
+                    owner: region, position: start, duration: Math.max(1, pulses(off?.time ?? result.frames) - start),
                     pitch: on.key, velocity: on.velocity
                 })
             })

@@ -18,7 +18,10 @@ for (const ort of [ortCpu, ortGpu]) ort.env.logLevel = "error";
 const ERROR_ONLY = 3;
 // The render stage (src/sound-match/BridgeRender.ts) is bundled with the app: the entry hands it over through `install`.
 let renderer;
+// every bundle this worker loaded, by its directory's url; `bundle` is the last one
+const bundles = new Map();
 let bundle;
+const DEFAULT_ROOT = "../model/";
 // the bridge exposes one note input port
 const NOTE_PORTS = 1;
 const TYPED = { float32: Float32Array, int64: BigInt64Array, float64: Float64Array };
@@ -126,8 +129,7 @@ const numbers = (data) => (data instanceof BigInt64Array ? Array.from(data, Numb
 // a tensor outside either runtime: each graph run wraps it for the build that runs it
 const plain = (tensor) => ({ type: tensor.type, dims: [...tensor.dims], data: tensor.data });
 
-async function run(input) {
-  const { manifest, graphs, state, feeds } = bundle;
+async function run(input, { manifest, graphs, state, feeds }) {
   const { module, sampleRate, frames, backend } = input;
   const startedAt = new Date().toISOString();
   const plugin = checkPlugin(manifest, await renderer.describe(module));
@@ -191,10 +193,15 @@ const onMessage = async ({ data }) => {
         if (!Number.isInteger(data.threads) || data.threads < 1) throw new Error("invalid thread count");
         threads(data.threads);
       }
-      bundle = await load(new URL(data.root ?? "../model/", import.meta.url));
+      const root = new URL(data.root ?? DEFAULT_ROOT, import.meta.url);
+      bundle = await load(root);
+      bundles.set(root.href, bundle);
       postMessage({ type: "ready", manifest: bundle.manifest, feeds: bundle.feeds });
     } else if (data.type === "run" && bundle) {
-      postMessage({ type: "complete", record: await run(data) });
+      // a run that names no bundle takes the last one loaded
+      const named = data.root === undefined ? bundle : bundles.get(new URL(data.root, import.meta.url).href);
+      if (!named) throw new Error(`no bundle is loaded from ${data.root}`);
+      postMessage({ type: "complete", record: await run(data, named) });
     } else {
       throw new Error("model is not ready");
     }
