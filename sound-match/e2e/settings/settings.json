@@ -1,0 +1,66 @@
+{
+  "about": "The Sound Match dialog's settings as an e2e check: what is run, and the bounds, committed before the run. matrix.mjs makes the rows.",
+  "synth": "com.tinaudio.surge-xt-134",
+  "bounds": {
+    "columnTolerance": 1e-5,
+    "columnToleranceMeaning": "largest difference allowed, per event column, between the studio's record and Python on the same feeds; integer columns must be equal",
+    "silentPeak": 1e-3,
+    "nearSilentRms": 1e-3,
+    "silenceMeaning": "silent: peak of the rendered clip under silentPeak (the bound e2e/opendaw/v2-match.mjs calls audible). near-silent: not silent, RMS of the clip under nearSilentRms"
+  },
+  "steps": {
+    "matrix": 5,
+    "matrixMeaning": "typed into the Steps row of every row: parity of the prediction holds or fails at any step count",
+    "atDefault": ["default", "sketch-second", "sketch_cfg-200"],
+    "atDefaultMeaning": "these rows run a second time with the Steps row left at the bundle's default, as a user leaves it; that run is named <row>@default-steps"
+  },
+  "backends": {
+    "wasm": ["default", "sketch-only", "guidance-6-and-1", "sketch_cfg-200"],
+    "meaning": "every row runs on WebGPU; these run again with the dialog's Backend on WASM, named <row>@wasm: the same graph on the CPU in the browser, which tells a difference of the GPU's arithmetic from a difference of the host"
+  },
+  "sounds": {
+    "first": "sound-match/e2e/opendaw/reference.wav",
+    "second": "test-files/probe/kiteracer-brass.wav",
+    "third": "test-files/probe/ring-bright.wav",
+    "meaning": "first: the published demo's reference. second: upstream's recording of another synth's brass patch (float samples). third: upstream's ring-modulated tone, mono, 48 kHz, 6.85 s: another rate, channel count and length than the input"
+  },
+  "derived": {
+    "meaning": "rows made from the bundle's manifest and the synth's controls (synths.json), so another input gets rows without an edit here: every switch flipped, every ranged value at each end, every audio input given the second sound",
+    "ends": {"steps": [1]},
+    "endsMeaning": "the ends of a value where the range's own are not run: 20000 steps does not fit a check",
+    "context": [{"inputs": "^note_", "with": {"draw_note": 1}}],
+    "contextMeaning": "what else is set for a derived row to reach the graph: the drawn note's values are read only when the note is drawn"
+  },
+  "combinations": {
+    "meaning": "hand-picked: what a user would set together. values by input name, sounds by audio input name",
+    "rows": [
+      {"name": "sketch-only", "values": {"use_content": 0}},
+      {"name": "both-off", "values": {"use_content": 0, "use_sketch": 0}},
+      {"name": "keep-none", "values": {"keep_loudness": 0, "keep_centroid": 0, "keep_pitch": 0}},
+      {"name": "drawn-note", "values": {"draw_note": 1, "note_pitch": 72, "note_start": 0.5, "note_end": 3, "note_loudness": 0.5, "note_centroid": 0.5}},
+      {"name": "drawn-note-low-quiet-dark", "values": {"draw_note": 1, "note_pitch": 36, "note_start": 1, "note_end": 1.5, "note_loudness": -0.9, "note_centroid": -0.5}},
+      {"name": "drawn-note-sketch-only", "values": {"draw_note": 1, "use_content": 0}},
+      {"name": "drawn-note-end-before-start", "values": {"draw_note": 1, "note_start": 2, "note_end": 1}},
+      {"name": "guidance-4-and-2", "values": {"content_cfg": 4}},
+      {"name": "guidance-2-and-4", "values": {"sketch_cfg": 4}},
+      {"name": "guidance-1-and-6", "values": {"content_cfg": 1, "sketch_cfg": 6}},
+      {"name": "guidance-6-and-1", "values": {"content_cfg": 6, "sketch_cfg": 1}},
+      {"name": "guidance-2-and-10", "values": {"sketch_cfg": 10}},
+      {"name": "guidance-2-and-20", "values": {"sketch_cfg": 20}},
+      {"name": "guidance-2-and-50", "values": {"sketch_cfg": 50}},
+      {"name": "guidance-2-and-100", "values": {"sketch_cfg": 100}},
+      {"name": "guidance-10-and-2", "values": {"content_cfg": 10}},
+      {"name": "guidance-20-and-2", "values": {"content_cfg": 20}},
+      {"name": "guidance-50-and-2", "values": {"content_cfg": 50}},
+      {"name": "sketch-second-sketch-only", "values": {"use_content": 0}, "sounds": {"content": "first", "sketch": "second"}},
+      {"name": "sketch-second-sketch-off", "values": {"use_sketch": 0}, "sounds": {"content": "first", "sketch": "second"}},
+      {"name": "sketch-second-keep-pitch-off", "values": {"keep_pitch": 0}, "sounds": {"content": "first", "sketch": "second"}},
+      {"name": "sketch-second-guidance-2-and-6", "values": {"sketch_cfg": 6}, "sounds": {"content": "first", "sketch": "second"}},
+      {"name": "sketch-second-drawn-note", "values": {"draw_note": 1}, "sounds": {"content": "first", "sketch": "second"}},
+      {"name": "swapped", "values": {}, "sounds": {"content": "second", "sketch": "first"}},
+      {"name": "swapped-sketch-only", "values": {"use_content": 0}, "sounds": {"content": "second", "sketch": "first"}},
+      {"name": "sketch-third", "values": {}, "sounds": {"content": "first", "sketch": "third"}},
+      {"name": "sketch-third-sketch-only", "values": {"use_content": 0}, "sounds": {"content": "first", "sketch": "third"}}
+    ]
+  }
+}

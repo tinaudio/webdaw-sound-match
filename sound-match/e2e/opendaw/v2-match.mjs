@@ -2,8 +2,10 @@
 // Match > Match with options -> the dialog generated from the bundle's inputs -> Match -> the result toast and the new
 // device. The first match is real on every side (the exported bundle, the plugin, reference.wav), so it leaves
 // evidence: a Lance dataset and a zip with reference.wav, match.wav, params.json and metrics.json, the match scored
-// against the sound by a metric and threshold fixed in lib.mjs. Exits non-zero on any failed assertion.
-// usage: [SM_BACKEND=wasm] [SM_STEPS=5] [SM_THREADS=1] [STUDIO_URL=http://localhost:8080] node e2e/opendaw/v2-match.mjs [name=value ...]
+// against the sound by a metric and threshold fixed in lib.mjs. The plugin's clock is pinned (lib.mjs RenderSeed), so
+// the same prediction renders to the same samples; under lib.mjs's JudgedFromSteps the score is written and not judged.
+// Exits non-zero on any failed assertion.
+// usage: [SM_BACKEND=wasm] [SM_STEPS=5] [SM_THREADS=1] [SM_RENDER_SEED=0|real] [STUDIO_URL=http://localhost:8080] node e2e/opendaw/v2-match.mjs [name=value ...]
 //          [--out record.json] [--expect record.json] [--tolerance 1e-5] [--two-input] [--evidence name]
 //   SAMPLES_ZIP=<path> also copies the zip there
 //   name=value sets the dialog row captioned `name` (a value input of the bundle); the sound is e2e/opendaw/reference.wav
@@ -14,7 +16,7 @@
 //   the three predictions must differ: an override that is dropped or swapped would pass a one-sound run. The second
 //   file is a made-up tone, so these two matches assert and leave no evidence.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { launch, newPage, openStart, loadSurgeUi, soundMatchButton, clickButton, runOf, writeEvidence, check, finish, guard, shot, here, out, DialogPattern, Backend, Steps } from './lib.mjs';
+import { launch, newPage, openStart, loadSurgeUi, soundMatchButton, clickButton, runOf, writeEvidence, check, finish, guard, shot, here, out, DialogPattern, Backend, Steps, RenderSeed } from './lib.mjs';
 
 const args = process.argv.slice(2);
 const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
@@ -105,6 +107,7 @@ const run = async () => {
   }
   check('the worker returned one record', record !== null && (await page.evaluate(() => window.__records.length)) === 1);
   check(`the model ran on ${Backend}`, record?.backend === Backend, record?.backend);
+  check(`the plugin's clock was ${RenderSeed === null ? 'the real one' : `pinned to seed ${RenderSeed}`}`, record?.renderSeed === RenderSeed, String(record?.renderSeed));
   if (record === null) return;
   const peak = record.audio.flat().reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
   check('the render completed and is audible', record.audio.length === 2 && record.audio[0].length === record.frames && peak > 1e-3 && peak <= 1, `peak ${peak.toFixed(4)}`);

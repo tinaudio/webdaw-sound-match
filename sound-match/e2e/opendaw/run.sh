@@ -9,7 +9,8 @@
 #   cd packages/app/studio && npx vite preview --port 8080; STUDIO_URL names another origin, port 8080 to 8089)
 # They refuse any other bundle (lib.mjs provenance), and state the bundle's source and the manifest digest they ran.
 # The model runs on the GPU (WebGPU) at 20 steps; the WASM path is run once, at CI's 5 steps. Both numbers are set in
-# lib.mjs. The first match of each v2-match run leaves a Lance dataset and a folder of samples to listen to; SAMPLES_ZIP
+# lib.mjs. Every match renders with the plugin's clock pinned (lib.mjs RenderSeed); the 5-step match is scored and not
+# judged (lib.mjs JudgedFromSteps): match quality is judged by e2e/headless/run.sh. The first match of each v2-match run leaves a Lance dataset and a folder of samples to listen to; SAMPLES_ZIP
 # names a zip that gets every sample of the run, failures included.
 # The model's storage is checked apart, on the deployed shape (large files redirected to another origin):
 #   e2e/opendaw/pages-shape.sh <tree> <large> https://127.0.0.1:<hop port>
@@ -42,7 +43,7 @@ if [ "$what" != unit ]; then
   check "start page: a fresh boot lands on /create with the device, the plugin fetched on the first click" node "$here/start-page.mjs"
   rm -rf "$here/out/samples"
   check "a v2 match through the UI, then a file in each audio row, then the two swapped: WebGPU" env SAMPLES_ZIP= node "$here/v2-match.mjs" --two-input
-  check "the WASM path: one v2 match at CI's step count" env SM_BACKEND=wasm SM_STEPS=5 SAMPLES_ZIP= node "$here/v2-match.mjs"
+  check "the WASM path: one v2 match at CI's step count, its score written and not judged" env SM_BACKEND=wasm SM_STEPS=5 SAMPLES_ZIP= node "$here/v2-match.mjs"
   check "undo: one step removes the matched device, one redo brings it back" node "$here/undo.mjs"
   check "cancel: the worker is ended, nothing is created, the next match runs" node "$here/cancel.mjs"
   check "worker death: a failure notice, nothing created, the next match runs" node "$here/worker-death.mjs"

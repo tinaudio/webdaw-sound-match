@@ -92,6 +92,8 @@ jobs:
         run: node --test packages/app/studio/src/sound-match/host.unit.test.mjs
       - name: Reed unit tests, the made-up second synth's bundle against the contract
         run: node --test sound-match/reed/reed.test.mjs
+      - name: Settings check, the rows without a bundle (sound-match/e2e/settings/run.sh is the real run, local)
+        run: node --test sound-match/e2e/settings/matrix.test.mjs
       - name: Headless e2e, the part without a bundle (declaration, formulas, metric code)
         # the real run needs a 270 MB bundle that is in no repository: sound-match/e2e/headless/run.sh, local
         run: |

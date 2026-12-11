@@ -38,6 +38,33 @@ def trusted_renderer(carve, node, seed):
     )
 
 
+FLOAT_COLUMNS = ("param_time", "param_value", "note_time", "note_velocity")
+
+
+class Hosts:
+    """The carve's renderers by clock seed (None: the real clock), each started when first asked for."""
+
+    def __init__(self, carve, node):
+        self.carve, self.node, self.made = carve, node, {}
+
+    def render(self, seed, columns):
+        """Event columns (the last graph's outputs, as arrays or lists) rendered over the base preset: float32 (2, FRAMES)."""
+        if seed not in self.made:
+            self.made[seed] = trusted_renderer(self.carve, self.node, seed)
+        import torch
+        from synth_setter.params import EventTensors
+
+        tensors = {
+            field: torch.from_numpy(np.asarray(columns[field], np.float64 if field in FLOAT_COLUMNS else np.int64))
+            for field in EventTensors._fields
+        }
+        return np.asarray(self.made[seed].render_event_tensors(EventTensors(**tensors), sounds.FRAMES), np.float32)
+
+    def close(self):
+        for renderer in self.made.values():
+            renderer.close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--carve", type=Path, required=True)

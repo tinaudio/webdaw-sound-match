@@ -3,8 +3,13 @@
 // studio ships, created as the studio creates it and sent the messages the studio sends (`load` with no fields, then
 // `run`), the pinned bundle at the studio's own /sound-match/model/, the pinned module.wasm. WebGPU by default.
 //   node host.mjs --run <dir written by inputs.py> [--backend webgpu|wasm] [--steps <n>] [--only <name,name>] [--cases]
-// --steps gives every sample that step count. --cases also runs the failure
+//                 [--render-seed <n>|real] [--renders <seed|real,...>]
+// A sample that names a backend runs on it whatever --backend says. --steps gives every sample that step count. --cases also runs the failure
 // cases, which assert and write nothing. Exit code 1 when a sample got no record or a case did not fail as it must.
+// The plugin's clock and random bytes are pinned (the worker's `renderSeed`) to samples.json's trustedRenderSeed;
+// --render-seed names another seed, or `real` for what the studio does: no seed, the real clock.
+// --renders is the spread measurement (spread.py): every sample is matched once per entry and each render is kept
+// under <sample>/renders/<backend>-<steps>/; the sample's own files are left alone.
 import { spawn, execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -21,8 +26,12 @@ const run = option('--run');
 const backend = option('--backend') ?? 'webgpu';
 const steps = option('--steps') === undefined ? undefined : Number(option('--steps'));
 const only = option('--only')?.split(',');
+// null: no seed is sent, the plugin reads the real clock
+const seedOf = (entry) => (entry === 'real' ? null : Number(entry));
 const declaration = JSON.parse(readFileSync(join(here, 'samples.json'), 'utf8'));
 if (!run || !existsSync(run)) throw new Error('--run <directory written by inputs.py> is required');
+const renderSeed = seedOf(option('--render-seed') ?? String(declaration.trustedRenderSeed));
+const renders = option('--renders')?.split(',');
 
 // ---- artifacts: pinned, verified, and the bundle where the studio serves it from ----
 const bundle = fetchBundle();
@@ -93,7 +102,7 @@ const load = (page) => page.evaluate(async () => {
   return { ...reply, seconds: (performance.now() - started) / 1000, adapter: await (async () => { const adapter = await navigator.gpu?.requestAdapter(); return adapter ? `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}${adapter.info.isFallbackAdapter ?? adapter.isFallbackAdapter ? ' (FALLBACK, software)' : ''}`.trim() : null; })(), cores: navigator.hardwareConcurrency };
 });
 // one match: decode the file with the studio's decoder, draw the studio's noise, defaults for the rest
-const match = (page, sample) => page.evaluate(async ({ sample, backend, steps, clip }) => {
+const match = (page, sample, seed = renderSeed) => page.evaluate(async ({ sample, backend, steps, clip, seed }) => {
   const base64 = (floats) => { const bytes = new Uint8Array(floats.buffer, floats.byteOffset, floats.byteLength); let text = ''; for (let at = 0; at < bytes.length; at += 32768) text += String.fromCharCode(...bytes.subarray(at, at + 32768)); return btoa(text); };
   const file = await (await fetch(`/e2e-fixture/${sample.name}/input.wav`)).arrayBuffer();
   const feeds = {}, fed = { values: {}, noise: {}, audio: {}, channels: 0 };
@@ -112,21 +121,21 @@ const match = (page, sample) => page.evaluate(async ({ sample, backend, steps, c
     }
   }
   const started = performance.now();
-  const reply = await window.__exchange({ type: 'run', feeds, module: window.__module, sampleRate: clip.sampleRate, frames: clip.frames, backend });
+  const reply = await window.__exchange({ type: 'run', feeds, module: window.__module, sampleRate: clip.sampleRate, frames: clip.frames, backend: sample.backend ?? backend, ...(seed === null ? {} : { renderSeed: seed }) });
   const seconds = (performance.now() - started) / 1000;
   if (reply.type !== 'complete') return { reply, seconds };
   const { audio, state, ...record } = reply.record;
   return { record, seconds, fed, state: Array.from(state), match: base64(Float32Array.from([...audio[0], ...audio[1]])) };
-}, { sample, backend, steps: steps ?? null, clip: declaration.clip });
+}, { sample, backend, steps: steps ?? null, clip: declaration.clip, seed });
 
 let failed = 0;
 const { context, page } = await open();
 const loaded = await load(page);
 if (loaded.type !== 'ready') { console.log(`load answered ${JSON.stringify(loaded)}`); await browser.close(); stop(); process.exit(1); }
 console.log(`load: ready in ${loaded.seconds.toFixed(1)} s; ${loaded.cores} cores; WebGPU adapter: ${loaded.adapter}`);
-writeFileSync(join(run, 'host.json'), `${JSON.stringify({
+writeFileSync(join(run, renders ? `host-renders-${backend}-${steps ?? 'declared'}.json` : 'host.json'), `${JSON.stringify({
   runtime: `headless Chromium ${browser.version()}, the studio's worker chunk ${chunks[0]}, default threads, backend ${backend}, adapter ${loaded.adapter}`,
-  origin, build: identity, backend, steps: steps ?? 'as declared',
+  origin, build: identity, backend, steps: steps ?? 'as declared', renderSeed: renderSeed ?? 'real',
   bundle: { release: `${Pins.repo} ${Pins.bundle.tag}`, path: served, manifestSha256: Pins.bundle.manifestSha256, manifest },
   module: { release: `${Pins.repo} ${Pins.module.tag}`, path: modulePath, sha256: Pins.module.sha256 },
   feeds: loaded.feeds,
@@ -134,6 +143,21 @@ writeFileSync(join(run, 'host.json'), `${JSON.stringify({
 for (const sample of declaration.samples.filter(({ name }) => !only || only.includes(name))) {
   const folder = join(run, sample.name);
   if (!existsSync(join(folder, 'input.wav'))) { console.log(`${sample.name}: no input.wav (inputs.py made none here)`); continue; }
+  if (renders) {
+    const kept = join(folder, 'renders', `${backend}-${steps ?? 'declared'}`);
+    rmSync(kept, { recursive: true, force: true });
+    mkdirSync(kept, { recursive: true });
+    const started = Date.now();
+    for (const [index, entry] of renders.entries()) {
+      const result = await match(page, sample, seedOf(entry));
+      if (!result.record) { failed++; console.log(`${sample.name} render ${index} (${entry}): FAILED ${JSON.stringify(result.reply)}`); continue; }
+      const stem = join(kept, `${String(index).padStart(2, '0')}-${entry}`);
+      writeFileSync(`${stem}.f32`, Buffer.from(result.match, 'base64'));
+      writeFileSync(`${stem}.json`, `${JSON.stringify({ entry, renderSeed: result.record.renderSeed, backend: result.record.backend, values: result.fed.values, outputs: result.record.outputs, inferenceMs: result.record.inferenceMs, seconds: result.seconds })}\n`);
+    }
+    console.log(`${sample.name}: ${renders.length} renders in ${((Date.now() - started) / 1000).toFixed(0)} s -> ${kept}`);
+    continue;
+  }
   for (const stale of ['record.json', 'host-error.json', 'match.f32', 'fed.json', 'trusted.npz', 'trusted.json']) rmSync(join(folder, stale), { force: true });
   const result = await match(page, sample);
   if (!result.record) {

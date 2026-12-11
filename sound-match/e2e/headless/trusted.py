@@ -13,11 +13,17 @@ import numpy as np
 import onnxruntime
 
 
+# float32 as the graph says: no TF32 (10-bit mantissas in convolutions and matmuls on this GPU's generation), and
+# cuDNN's default convolution algorithm instead of the one a timing search picks, which changes from run to run
+CUDA_OPTIONS = {"use_tf32": "0", "cudnn_conv_algo_search": "DEFAULT"}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--provider", choices=("cuda", "cpu"), default="cuda")
     args = parser.parse_args()
     manifest = json.loads((args.bundle / "manifest.json").read_text())
     if hasattr(onnxruntime, "preload_dlls"):
@@ -25,11 +31,11 @@ def main():
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = args.threads
     options.log_severity_level = 3
-    cuda = "CUDAExecutionProvider" in onnxruntime.get_available_providers()
+    cuda = args.provider == "cuda" and "CUDAExecutionProvider" in onnxruntime.get_available_providers()
     sessions = [
         onnxruntime.InferenceSession(
             args.bundle / graph["file"], sess_options=options,
-            providers=["CUDAExecutionProvider", "CPUExecutionProvider"] if cuda and graph["device"] == "any" else ["CPUExecutionProvider"],
+            providers=[("CUDAExecutionProvider", CUDA_OPTIONS), "CPUExecutionProvider"] if cuda and graph["device"] == "any" else ["CPUExecutionProvider"],
         )
         for graph in manifest["graphs"]
     ]

@@ -173,6 +173,7 @@ export class WclapBridges {
     readonly #memory: WebAssembly.Memory
     readonly #host: WclapHostCallbacks
     readonly #sampleRate: number
+    readonly #seed: Optional<number>
     readonly #plugins = new Map<number, Plugin>()
     readonly #byUuid = new Map<string, number>()
     readonly #modules = new Map<string, Promise<{ module: WebAssembly.Module, bundle: WclapBundle }>>()
@@ -181,10 +182,12 @@ export class WclapBridges {
     #inProcess: boolean = false
     #resolver: Nullable<WclapSampleResolver> = null
 
-    constructor(memory: WebAssembly.Memory, sampleRate: number, host: WclapHostCallbacks) {
+    // seed: every plugin instance reads its clocks and random bytes from it (wasi-shim); absent, the real ones
+    constructor(memory: WebAssembly.Memory, sampleRate: number, host: WclapHostCallbacks, seed?: number) {
         this.#memory = memory
         this.#sampleRate = sampleRate
         this.#host = host
+        this.#seed = seed
     }
 
     // the engine resolves the sample handles it delivers to the devices (it is created after the bridges)
@@ -591,7 +594,7 @@ export class WclapBridges {
             })
             : undefined
         const memoryRef: { memory: Nullable<WebAssembly.Memory> } = {memory: imported ?? null}
-        const wasi = createWasiImports(module, () => memoryRef.memory ?? new WebAssembly.Memory({initial: 1}), label, log)
+        const wasi = createWasiImports(module, () => memoryRef.memory ?? new WebAssembly.Memory({initial: 1}), label, log, this.#seed)
         const imports: WebAssembly.Imports = {...wasi, env: isDefined(imported) ? {memory: imported} : {}}
         const instance = await WebAssembly.instantiate(module, imports)
         const exports = instance.exports as PluginExports

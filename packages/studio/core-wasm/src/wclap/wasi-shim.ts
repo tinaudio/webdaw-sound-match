@@ -8,14 +8,25 @@ const ERRNO_NOENT = 44
 const ERRNO_NOSYS = 52
 const FILETYPE_CHARACTER_DEVICE = 2
 const CLOCK_MONOTONIC = 1
+// the wall clock a seeded plugin starts from: seed 0 is 2023-11-14T22:13:20Z, each seed one second later
+const SEEDED_EPOCH_MS = 1_700_000_000_000
 
 export type WasiImports = Record<string, Record<string, (...args: Array<never>) => unknown>>
 export type MemoryLimits = { initial: number, maximum: number, shared: boolean }
 
 export const createWasiImports = (module: WebAssembly.Module, memoryProvider: () => WebAssembly.Memory,
-                                  label: string, log: Procedure<string>): WasiImports => {
+                                  label: string, log: Procedure<string>, seed?: number): WasiImports => {
     const view = () => new DataView(memoryProvider().buffer)
     const bytes = () => new Uint8Array(memoryProvider().buffer)
+    // with a seed the clocks and the random bytes depend on it alone; a clock moves one millisecond per read
+    const seeded = {word: (seed ?? 0) >>> 0, reads: 0}
+    // mulberry32
+    const nextWord = (): number => {
+        seeded.word = (seeded.word + 0x6D2B79F5) >>> 0
+        const mixed = Math.imul(seeded.word ^ (seeded.word >>> 15), seeded.word | 1)
+        const again = mixed ^ (mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61))
+        return (again ^ (again >>> 14)) >>> 0
+    }
     const lines: Array<string> = ["", "", ""]
     const shim: Record<string, (...args: Array<never>) => unknown> = {
         args_get: () => ERRNO_SUCCESS,
@@ -31,6 +42,11 @@ export const createWasiImports = (module: WebAssembly.Module, memoryProvider: ()
             return ERRNO_SUCCESS
         },
         clock_time_get: (id: number, _precision: bigint, timePtr: number) => {
+            if (isDefined(seed)) {
+                const millis = (id === CLOCK_MONOTONIC ? 0 : SEEDED_EPOCH_MS + seed * 1000) + seeded.reads++
+                view().setBigUint64(timePtr, BigInt(millis) * 1_000_000n, true)
+                return ERRNO_SUCCESS
+            }
             const nanos = id === CLOCK_MONOTONIC && isDefined(globalThis.performance)
                 ? BigInt(Math.round(performance.now() * 1_000_000))
                 : BigInt(Date.now()) * 1_000_000n
@@ -72,7 +88,9 @@ export const createWasiImports = (module: WebAssembly.Module, memoryProvider: ()
         proc_exit: (code: number) => {throw new Error(`${label} exited with ${code}`)},
         random_get: (bufferPtr: number, length: number) => {
             const target = bytes().subarray(bufferPtr, bufferPtr + length)
-            if (isDefined(globalThis.crypto)) {
+            if (isDefined(seed)) {
+                target.forEach((_, index) => target[index] = nextWord() >>> 24)
+            } else if (isDefined(globalThis.crypto)) {
                 crypto.getRandomValues(target)
             } else {
                 target.forEach((_, index) => target[index] = (Math.random() * 256) | 0)

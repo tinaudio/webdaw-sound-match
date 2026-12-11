@@ -181,7 +181,8 @@ const numbers = (data) => (data instanceof BigInt64Array ? Array.from(data, Numb
 const plain = (tensor) => ({ type: tensor.type, dims: [...tensor.dims], data: tensor.data });
 
 async function run(input, { manifest, graphs, state, feeds }) {
-  const { module, sampleRate, frames, backend } = input;
+  // renderSeed: only the checks send one (BridgeRender's `seed`); the studio sends none and the plugin reads the real clock
+  const { module, sampleRate, frames, backend, renderSeed } = input;
   const startedAt = new Date().toISOString();
   const plugin = checkPlugin(manifest, await renderer.describe(module));
   const info = await renderer.reportAfterState({ module, clapId: plugin.clapId, state, sampleRate }).catch((error) => {
@@ -210,10 +211,11 @@ async function run(input, { manifest, graphs, state, feeds }) {
   const outputs = Object.fromEntries(Object.entries(env).map(([name, { type, dims, data }]) => [name, { type, dims, data: numbers(data) }]));
   const events = checkEvents(outputs, info, NOTE_PORTS, sampleRate, frames);
   postMessage({ type: "progress", phase: "render", message: "Rendering the prediction" });
-  const audio = await renderer.render({ module, clapId: plugin.clapId, baseState: state, events, sampleRate, frames });
+  const audio = await renderer.render({ module, clapId: plugin.clapId, baseState: state, events, sampleRate, frames, seed: renderSeed });
   return {
     startedAt,
     backend,
+    renderSeed: renderSeed ?? null,
     inferenceMs,
     // what the last graph was fed, for parity checks: the host itself reads none of it
     lastInputs: Object.fromEntries(Object.entries(last).map(([name, tensor]) => [name, numbers(tensor.data)])),

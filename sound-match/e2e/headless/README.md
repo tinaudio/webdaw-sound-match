@@ -9,7 +9,7 @@ declared sound -> the studio's worker chunk in headless Chromium (onnxruntime-we
 ```
 
 Nothing is stubbed and no UI is involved: the page creates the worker the built studio ships, sends it the studio's
-`load` and `run` messages, and decodes and draws with the studio's own `audio.mjs` and `noise.mjs`. The bundle is
+`load` and `run` messages (`run` with a `renderSeed`, see Clock), and decodes and draws with the studio's own `audio.mjs` and `noise.mjs`. The bundle is
 the release `sound-match/bundle/bundle.pin` names, fetched and verified by `sound-match/bundle/fetch.mjs`; the module is
 release `sound-match-render-v1` of this repository, by a SHA-256 pinned in `artifacts.mjs`.
 
@@ -28,6 +28,27 @@ stops it. It also runs three failure cases, which only assert: a file that diffe
 (`bundle/digest`), a plugin version the bundle does not list (`bundle/plugin`), audio with three channels
 (`input/channels`).
 
+## Clock
+
+Surge XT 1.3.4 calls `srand(time(nullptr))` when it is created and starts each free-running oscillator at a random
+phase, so two renders of one prediction differ: by up to 3.4 dB in band profile and 34 % in level on these samples
+(`spread.sh`). The host therefore sends the worker `renderSeed`, the seed of the trusted renderer
+(`trustedRenderSeed`): the plugin's clock and random bytes depend on the seed alone and the same events give the
+same samples, in the worker and in the trusted renderer alike. The studio sends no seed.
+
+What each check can then say:
+
+| Check | Says |
+| --- | --- |
+| `events` | The worker's prediction is the Python one, column by column |
+| `render-samples` | The worker's render stage is the trusted one: the same events and seed, sample by sample |
+| `render-profile`, `render-level` | What the difference between the two predictions does to the sound |
+| `match-profile` | How far the match is from the sound: the median over clock seeds 0 to 9, since one seed's value is repeatable but is that seed's |
+
+`demo-reference-wasm5` runs on WASM at 5 steps for the first three only.
+
+`--render-seed real` runs the host as the studio does; `render-samples` then fails, as there is nothing to compare.
+
 ## Files
 
 | File | What it is |
@@ -39,8 +60,10 @@ stops it. It also runs three failure cases, which only assert: a file that diffe
 | `host.mjs` | The host stage: the built studio's worker in headless Chromium, and the failure cases |
 | `trusted.py` | The trusted prediction: the bundle under onnxruntime on the same feeds |
 | `report.py` | The trusted render, the thresholds, the Lance dataset, the folder and the zip |
+| `spread.sh`, `spread.py` | The measurement of the clock's effect on every check; asserts nothing |
 | `checks.py` | What runs without the bundle |
 | `run.sh` | The steps in order |
+| `gap/` | Why `events` fails on WebGPU on four samples: the measurement and what it found (`gap/README.md`) |
 
 ## Outputs
 

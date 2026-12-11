@@ -13,7 +13,10 @@ names = [sample["name"] for sample in declaration["samples"]]
 assert len(names) == len(set(names)) >= 5, "sample names are unique and several"
 assert all(isinstance(sample["seed"], int) and sample["kind"] in ("file", "surge", "formula") for sample in declaration["samples"])
 assert {row["id"] for row in declaration["thresholds"]} == {
-    "audible", "events", "events-recorded", "render-profile", "render-level", "match-profile"}
+    "audible", "events", "events-recorded", "render-samples", "render-profile", "render-level", "match-profile"}
+seeds = declaration["matchSeeds"]
+assert len(seeds) == len(set(seeds)) >= 5 and declaration["trustedRenderSeed"] in seeds, "several match seeds, the trusted one among them"
+assert all(sample.get("backend", "webgpu") in ("webgpu", "wasm") and sample.get("judge", "all") in ("all", "parity") for sample in declaration["samples"])
 formulas = {sample["name"]: sounds.formula(sample["name"]) for sample in declaration["samples"] if sample["kind"] == "formula"}
 for name, audio in formulas.items():
     assert audio.shape == (2, sounds.FRAMES) and audio.dtype == np.float32 and np.isfinite(audio).all(), name

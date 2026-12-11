@@ -8,5 +8,6 @@
 /bundle/out/
 __pycache__/
 /e2e/headless/out/
+/e2e/settings/out/
 /deploy/out/
 /reed/.build/

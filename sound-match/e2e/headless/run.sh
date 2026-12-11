@@ -5,6 +5,7 @@
 # steerable-synth-setter checkout ("the carve": its environment, wclap/module.wasm, make wclap-bridge) for the Surge
 # draws and the trusted render. The bundle and the module come from this repository's releases (artifacts.mjs).
 #   CARVE=<checkout> [OUT=<dir>] [LANCE=<x.lance>] [ZIP=<x.zip>] [BACKEND=webgpu] e2e/headless/run.sh
+# Three stages, about 9, 1 and 3 minutes on the GPU box. The plugin's clock is pinned on both sides (README, Clock).
 # Exit code 0 only if every declared sample passes every threshold in samples.json and every failure case fails as it must.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"

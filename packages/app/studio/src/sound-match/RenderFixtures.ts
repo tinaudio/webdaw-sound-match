@@ -41,6 +41,8 @@ export namespace RenderFixtures {
         soundsAtVelocityZero: boolean
         // whether two renders of one input are the same samples
         repeats: boolean
+        // sha256 of the left then the right float32 samples of the match rendered with seed 0
+        seededSha256: string
         // what the plugin must render, where its arithmetic is written a second time
         reference: Option<(state: Uint8Array, events: BridgeRender.Events, sampleRate: number, frames: number) => Promise<Stereo>>
     }
@@ -147,6 +149,7 @@ export namespace RenderFixtures {
             soundsAtVelocityZero: true,
             // its oscillators start at phases taken from the clock
             repeats: false,
+            seededSha256: "5cc30ddf9950401cacb2272159d0eea6b9c5d73b2f60ec242c2721208435cd34",
             reference: Option.None
         }
     }
@@ -203,6 +206,7 @@ export namespace RenderFixtures {
             onsetFrames: 2,
             soundsAtVelocityZero: false,
             repeats: true,
+            seededSha256: "cd495bf5c96a011cf246b138f20a1f4d9a0305014501f2e21d432d840998f0c3",
             reference: Option.wrap(async (state, events, rate, length) => {
                 const {decodeState, render} = await arithmetic
                 return render(decodeState(state), events, rate, length)

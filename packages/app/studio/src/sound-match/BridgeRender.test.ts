@@ -1,4 +1,5 @@
 import {describe, expect, it} from "vitest"
+import {createHash} from "node:crypto"
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs"
 import {join} from "node:path"
 import {BridgeRender} from "./BridgeRender"
@@ -82,6 +83,34 @@ describe.each(RenderFixtures.all.map(fixture => ({
     })
     const measured: Record<string, unknown> = {}
     const patchParameters = fixture.patch
+
+    // The seed pins the clock and the random bytes the plugin reads (the bridge's WASI shim). A plugin that starts
+    // from the clock, as Surge XT does (srand(time(nullptr)), then a random phase per oscillator), repeats under a
+    // seed and only under one: this is what lets a check compare a render sample by sample.
+    it.skipIf(!ready)("with a seed the render repeats sample by sample, and the seed reaches the plugin", async () => {
+        const seeded = async (seed: number) => BridgeRender.render(await input({seed}))
+        const distance = (a: BridgeRender.Output, b: BridgeRender.Output): number =>
+            Math.max(maxAbsDifference(a.left, b.left), maxAbsDifference(a.right, b.right))
+        const first = await seeded(0)
+        const again = await seeded(0)
+        const other = await seeded(1)
+        measured.seedRepeatMaxAbsDifference = distance(first, again)
+        measured.seedOtherMaxAbsDifference = distance(first, other)
+        measured.seedSha256 = createHash("sha256").update(Buffer.from(first.left.buffer)).update(Buffer.from(first.right.buffer)).digest("hex")
+        expect(measured.seedRepeatMaxAbsDifference).toBe(0)
+        expect(Buffer.from(first.state).equals(Buffer.from(again.state))).toBe(true)
+        expect(rms(first.left)).toBeGreaterThan(1e-3)
+        // a plugin that repeats anyway reads neither; one that does not must hear the seed
+        if (fixture.repeats) {
+            expect(measured.seedOtherMaxAbsDifference).toBe(0)
+        } else {
+            expect(measured.seedOtherMaxAbsDifference as number).toBeGreaterThan(0)
+        }
+        // the samples of seed 0, as recorded: the same on every machine, WebAssembly arithmetic is exact
+        expect(measured.seedSha256).toBe(fixture.seededSha256)
+        await expect(seeded(-1)).rejects.toThrow("the render seed -1 is not an integer from 0 to 4294967295")
+        await expect(seeded(0.5)).rejects.toThrow("the render seed 0.5 is not an integer")
+    }, 120_000)
 
     it.skipIf(!ready)("renders the match, reports every id it names and saves a state that holds the predictions", async () => {
         const started = performance.now()

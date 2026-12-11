@@ -24,6 +24,8 @@ export namespace BridgeRender {
         frames: number
         // asked between process calls: true ends the render with `Cancelled`
         cancelled?: Provider<boolean>
+        // for checks: the plugin's clocks and random bytes come from this seed. Absent, the real ones, as on the track
+        seed?: number
     }
     export type Output = {
         left: Float32Array
@@ -69,6 +71,8 @@ export namespace BridgeRender {
     const PageBytes = 65536
     // how often the render yields, so that a `cancel` message can be delivered to the worker
     const YieldEveryChunks = 256
+    // the seed is the shim's 32-bit generator state
+    const MaxSeed = 0xFFFFFFFF
 
     const nextTask = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0))
 
@@ -112,11 +116,12 @@ export namespace BridgeRender {
 
     // A plugin instance that came up holding `state`: the state is handed over before the load, so the bridge loads it
     // during instantiation and reads the parameters after it, as it does for a device on a track.
-    const open = async (module: Uint8Array<ArrayBuffer>, clapId: string, state: Uint8Array, sampleRate: number): Promise<Instance> => {
+    const open = async (module: Uint8Array<ArrayBuffer>, clapId: string, state: Uint8Array, sampleRate: number,
+                        seed?: number): Promise<Instance> => {
         const memory = new WebAssembly.Memory({initial: Math.ceil((StatePtr + state.length) / PageBytes) + 1})
         const host: Host = {params: [], status: [], states: [], loads: []}
         const bundle: WclapBundle = {files: [{path: "module.wasm", bytes: module}]}
-        const bridges = new WclapBridges(memory, sampleRate, callbacksFor(bundle, host))
+        const bridges = new WclapBridges(memory, sampleRate, callbacksFor(bundle, host), seed)
         const imports = bridges.imports()
         const bytes = new Uint8Array(memory.buffer)
         // the bridge reads 16 raw bytes, the layout of lib-std's UUID.Bytes
@@ -156,8 +161,11 @@ export namespace BridgeRender {
     }
 
     export const render = async (input: Input): Promise<Output> => {
-        const {module, clapId, baseState, events, sampleRate, frames} = input
-        const {memory, bridges, imports, host, handle, uuid, failed} = await open(module, clapId, baseState, sampleRate)
+        const {module, clapId, baseState, events, sampleRate, frames, seed} = input
+        if (isDefined(seed) && !(Number.isInteger(seed) && seed >= 0 && seed <= MaxSeed)) {
+            throw new Error(`the render seed ${seed} is not an integer from 0 to ${MaxSeed}`)
+        }
+        const {memory, bridges, imports, host, handle, uuid, failed} = await open(module, clapId, baseState, sampleRate, seed)
         const run = async (): Promise<Output> => {
             // the bridge drops an event whose id the plugin did not report, without an error
             const reported = new Set(host.params.map(param => param.id))

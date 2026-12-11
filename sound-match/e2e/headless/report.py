@@ -1,8 +1,9 @@
 """Judge a run of the headless host: trusted render, metrics, Lance dataset, folder and zip.
 
 For every declared sample (samples.json) this reads what host.mjs wrote and the trusted prediction trusted.py made
-from the same feeds, renders the trusted events with the carve's seeded WclapRenderer (expected.wav), applies the
-declared thresholds and writes everything, failures included. Exit code 1 if any sample fails.
+from the same feeds, renders the trusted events with the carve's seeded WclapRenderer (expected.wav) and the host's
+own events once per declared match seed, applies the declared thresholds and writes everything, failures included.
+Exit code 1 if any sample fails.
 
 Run with the carve's interpreter (pylance, torch, synth_setter):
     <carve>/.venv/bin/python report.py --carve <carve> --bundle <bundle dir> --run <dir> --lance <x.lance> --zip <x.zip>
@@ -14,16 +15,16 @@ import json
 import shutil
 import sys
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
 import sounds
-from inputs import trusted_renderer
+from inputs import FLOAT_COLUMNS, Hosts
 
-FLOAT_COLUMNS = ("param_time", "param_value", "note_time", "note_velocity")
 INT_COLUMNS = ("param_id", "note_type", "note_key", "note_channel", "note_port_index", "note_id")
-CHECKS = ("audible", "events", "events-recorded", "render-profile", "render-level", "match-profile")
+CHECKS = ("audible", "events", "events-recorded", "render-samples", "render-profile", "render-level", "match-profile")
 
 
 def column_difference(ours, theirs):
@@ -56,10 +57,11 @@ def main():
 
     import lance
     import pyarrow as pa
-    import torch
-
-    renderer = trusted_renderer(args.carve, args.node, declaration["trustedRenderSeed"])
-    from synth_setter.params import EventTensors
+    hosts = Hosts(args.carve, args.node)
+    pinned, match_seeds = declaration["trustedRenderSeed"], declaration["matchSeeds"]
+    sys.path.insert(0, str(args.carve / "src"))
+    # one host process per seed; a few render at a time
+    pool = ThreadPoolExecutor(max_workers=4)
     from synth_setter.render_wclap import WCLAP_MODULE_SHA256
 
     names = dict(json.loads((args.carve / "tests/data/wclap_hello_params.json").read_text()))
@@ -75,7 +77,8 @@ def main():
         if host["module"]["sha256"] == WCLAP_MODULE_SHA256 else " (NOT the carve's pinned module)"),
         "studio_build": json.dumps(host["build"]),
         "host_runtime": host["runtime"],
-        "trusted_runtime": f"onnxruntime, provider per sample in trusted.json; WclapRenderer seed {declaration['trustedRenderSeed']}",
+        "trusted_runtime": f"onnxruntime, provider per sample in trusted.json; WclapRenderer seed {pinned}; match seeds {match_seeds}",
+        "host_render_seed": str(host.get("renderSeed")),
     }
     limits = {row["id"]: row["pass"] for row in declaration["thresholds"]}
     staging = args.run / "headless-e2e-samples"
@@ -107,30 +110,40 @@ def main():
             trusted_provider = json.loads((folder / "trusted.json").read_text())
             with np.load(folder / "trusted.npz") as loaded:
                 trusted = {key: loaded[key] for key in loaded.files}
-            expected = renderer.render_event_tensors(
-                EventTensors(**{field: torch.from_numpy(trusted[field]) for field in EventTensors._fields}), sounds.FRAMES
-            )
+            expected = hosts.render(pinned, trusted)
             clipped["match.wav"] = sounds.write_pcm16_wav(listen / "match.wav", match)
             clipped["expected.wav"] = sounds.write_pcm16_wav(listen / "expected.wav", expected)
             outputs = record["outputs"]
             finite = bool(np.isfinite(match).all())
             peak = float(np.abs(match).max())
             worst, equal = column_difference(outputs, trusted)
+            # the host's own events under the trusted renderer, once per match seed: the render stage's parity at the
+            # seed the host ran with, and the match's distance to the sound over the plugin's clock
+            wanted = list(dict.fromkeys([*match_seeds, pinned]))
+            by_seed = dict(zip(wanted, pool.map(lambda seed: hosts.render(seed, outputs), wanted), strict=True))
+            host_seed = record.get("renderSeed")
+            distances = [sounds.profile_distance(reference, by_seed[seed]) for seed in match_seeds]
             metrics.update(
                 match_peak=peak, match_rms=sounds.rms(match), expected_rms=sounds.rms(expected),
                 events_max_abs_difference=worst, events_integer_columns_equal=equal,
                 render_profile_db=sounds.profile_distance(match, expected),
                 render_level=abs(sounds.rms(match) / sounds.rms(expected) - 1) if sounds.rms(expected) > 0 else float("inf"),
                 render_max_sample_difference=float(np.abs(match - expected).max()),
-                match_profile_db=sounds.profile_distance(reference, match),
+                render_samples=float(np.abs(match - by_seed[host_seed]).max()) if host_seed in by_seed else None,
+                host_render_seed=host_seed,
+                match_profile_db=float(np.median(distances)), match_profile_db_by_seed=distances,
+                match_profile_db_host_render=sounds.profile_distance(reference, match),
+                match_seeds_at_or_over_limit=int(sum(distance >= 6 for distance in distances)),
                 match_to_reference_rms_ratio=sounds.rms(match) / sounds.rms(reference) if sounds.rms(reference) > 0 else float("inf"),
                 inference_ms=record["inferenceMs"], host_seconds=record["seconds"],
             )
             checks["audible"] = finite and 1e-3 < peak <= 1
             checks["events"] = worst <= 1e-5 and equal
+            # a host that ran on the real clock (--render-seed real) has no render to compare sample by sample
+            checks["render-samples"] = metrics["render_samples"] is not None and metrics["render_samples"] <= 1e-6
             checks["render-profile"] = metrics["render_profile_db"] <= 3
             checks["render-level"] = metrics["render_level"] <= 0.1
-            checks["match-profile"] = metrics["match_profile_db"] < 6
+            checks["match-profile"] = None if sample.get("judge") == "parity" else metrics["match_profile_db"] < 6
             metrics["trusted_provider"] = trusted_provider["providers"][0]
             note = {"key": outputs["note_key"][0], "on_seconds": outputs["note_time"][0], "off_seconds": outputs["note_time"][-1],
                     "frames": [event["time"] for event in record["events"]["notes"]]}
@@ -171,11 +184,12 @@ def main():
         index.append({"sample": name, "kind": sample["kind"], "seed": sample["seed"], "pass": "PASS" if passed else "FAIL",
                       **{check: {None: "n/a", True: "pass", False: "FAIL"}[checks[check]] for check in CHECKS},
                       **{key: metrics.get(key) for key in ("match_peak", "events_max_abs_difference", "recorded_max_abs_difference",
-                                                           "render_profile_db", "render_level", "render_max_sample_difference",
-                                                           "match_profile_db", "match_to_reference_rms_ratio", "reference_rms", "match_rms",
+                                                           "render_samples", "render_profile_db", "render_level", "render_max_sample_difference",
+                                                           "match_profile_db", "match_seeds_at_or_over_limit", "match_profile_db_host_render",
+                                                           "match_to_reference_rms_ratio", "reference_rms", "match_rms",
                                                            "predicted_key", "truth_key")}})
         print(f"{name}: {'PASS' if passed else 'FAIL'} {applied}", flush=True)
-    renderer.close()
+    hosts.close()
 
     keys = list(dict.fromkeys(key for row in rows for key in row))
     audio = pa.list_(pa.float32())
@@ -197,7 +211,8 @@ def main():
         f"Host: {identity['host_runtime']}. Trusted: {identity['trusted_runtime']}.", "",
         "Per sample: `reference.wav` the input, `match.wav` the host's render of its own prediction, `expected.wav` the",
         "trusted prediction rendered by the trusted renderer. All three are the full 4 s clip, 16-bit PCM (the Lance",
-        "dataset holds the float32 samples).", "",
+        f"dataset holds the float32 samples). Host and trusted render share clock seed {pinned}; `match_profile_db` is the",
+        f"median over clock seeds {match_seeds} of the host's events under the trusted renderer.", "",
         "Thresholds: " + "; ".join(f"{row['id']} {row['pass']}" for row in declaration["thresholds"]) + ".", "",
         "| " + " | ".join(index[0]) + " |", "|" + " --- |" * len(index[0]),
         *("| " + " | ".join(show(value) for value in entry.values()) + " |" for entry in index),

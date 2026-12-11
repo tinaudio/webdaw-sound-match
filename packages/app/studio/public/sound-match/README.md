@@ -25,3 +25,8 @@ holds no model constant.
   failed read or a failed write is a console warning, a progress message and an entry of `ready.notices`;
   `ready.files` says where each file came from. The manifest is always fetched. Fetches are CORS requests without
   credentials, so a server may redirect a large file to another origin that answers `access-control-allow-origin`.
+- A render is not repeatable in the studio: Surge XT 1.3.4 seeds its random generator from the wall clock's second
+  when it is created and starts each free-running oscillator at a random phase, as it does in any host. The studio
+  renders a match with the real clock, the clock the device on the track will run with. A `run` message may carry
+  `renderSeed` (an integer from 0 to 4294967295): the plugin of that render then reads a clock and random bytes that
+  depend on the seed alone, and the same events give the same samples. Only the checks send it.
