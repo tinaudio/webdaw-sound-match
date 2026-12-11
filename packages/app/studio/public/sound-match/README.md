@@ -20,3 +20,8 @@ holds no model constant.
 - The WebGPU bundle's WASM kernels have no float64, which the event columns use: CPU runs use the plain WASM bundle.
 - The bridge does not re-send a parameter value equal to the one the plugin holds, and exposes one note port.
 - More than 128 notes on one frame are refused.
+- Storage: each graph and the state file is kept in OPFS, `sound-match/model/<sha256>`, and read from there in later
+  sessions. A stored file is hashed again before every use; one that differs is removed and downloaded. A mismatch, a
+  failed read or a failed write is a console warning, a progress message and an entry of `ready.notices`;
+  `ready.files` says where each file came from. The manifest is always fetched. Fetches are CORS requests without
+  credentials, so a server may redirect a large file to another origin that answers `access-control-allow-origin`.

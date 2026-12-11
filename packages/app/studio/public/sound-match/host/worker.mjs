@@ -29,24 +29,72 @@ const TYPED = { float32: Float32Array, int64: BigInt64Array, float64: Float64Arr
 const sha256 = async (bytes) =>
   [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((v) => v.toString(16).padStart(2, "0")).join("");
 
-// The bundle's files are kept in the Cache API under their manifest digests, so a new worker (a cancel ends this one)
-// and a reloaded page read them from the browser instead of the network. The studio fills the same cache
-// (SoundMatch.ts storeModel). Without the Cache API (an insecure context) every load downloads.
-const CACHE = "sound-match-model";
-const cacheUrl = (entry) => new URL(`../cache/${entry.sha256}`, import.meta.url).href;
-const cache = () => ("caches" in globalThis ? caches.open(CACHE).catch(() => undefined) : undefined);
-async function cached(entry) {
-  const response = await (await cache())?.match(cacheUrl(entry)).catch(() => undefined);
-  if (!response) return undefined;
-  postMessage({ type: "progress", phase: "init", message: `Reading ${entry.file} from this browser's storage…` });
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  // a copy that no longer matches is dropped and downloaded again
-  return checkFile(entry, bytes, sha256).then(() => bytes, async () => void (await (await cache())?.delete(cacheUrl(entry))));
+// The bundle's files are kept in the origin private file system (OPFS), in sound-match/model under their manifest
+// digests, so a new worker (a cancel ends this one) and a later page session read them from the browser instead of
+// the network. The studio fills the same folder (SoundMatch.ts storeModel) without checking what it writes, and
+// a write can be cut short, so a stored file is hashed again before every use: nothing is trusted for being there.
+// A copy that differs is removed and the file downloaded; a failed read or write is said (`notice`) and the file
+// comes from the network. Without OPFS (an insecure context) every load downloads.
+const STORE = ["sound-match", "model"];
+let notices = [];
+const notice = (message) => {
+  notices.push(message);
+  console.warn(`[sound-match] ${message}`);
+  postMessage({ type: "progress", phase: "init", message });
+};
+const reason = (error) => `${error?.name ?? "Error"}: ${error?.message ?? error}`;
+async function folder(create) {
+  let directory = await navigator.storage.getDirectory();
+  for (const name of STORE) directory = await directory.getDirectoryHandle(name, { create });
+  return directory;
 }
-// best effort: a full disk leaves the file to be downloaded again next time
-const keep = async (entry, bytes) => (await cache())?.put(cacheUrl(entry), new Response(bytes)).catch(() => {});
+const forget = async (entry) => (await folder(false)).removeEntry(entry.sha256).catch(() => {});
+async function stored(entry) {
+  let bytes;
+  try {
+    const handle = await (await folder(false)).getFileHandle(entry.sha256);
+    postMessage({ type: "progress", phase: "init", message: `Reading ${entry.file} from this browser's storage…` });
+    bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+  } catch (error) {
+    // not stored yet
+    if (error?.name !== "NotFoundError") notice(`The stored ${entry.file} cannot be read (${reason(error)}): downloading it`);
+    return undefined;
+  }
+  try {
+    await checkFile(entry, bytes, sha256);
+    return bytes;
+  } catch {
+    notice(`The stored ${entry.file} does not match its digest: removed, downloading it`);
+    await forget(entry);
+    return undefined;
+  }
+}
+async function keep(entry, bytes) {
+  try {
+    const handle = await (await folder(true)).getFileHandle(entry.sha256, { create: true });
+    const access = await handle.createSyncAccessHandle();
+    try {
+      access.truncate(0);
+      for (let at = 0; at < bytes.length;) {
+        const written = access.write(bytes.subarray(at), { at });
+        if (written === 0) throw new Error("the storage took no more bytes");
+        at += written;
+      }
+      access.flush();
+    } finally {
+      access.close();
+    }
+  } catch (error) {
+    notice(`${entry.file} was not stored in this browser (${reason(error)}): the next session downloads it again`);
+    await forget(entry).catch(() => {});
+  }
+}
 
-async function fetched(url, missing) {
+// A file beside the manifest. The server may redirect a large one to another origin, once or twice: the request is a
+// CORS request without credentials, so the last answer needs access-control-allow-origin, and the body is read as a
+// stream. `bytes` is the length the manifest gives, for a server that sends none. Never the HTTP cache: the manifest
+// is read from the network every time, and a model file has its own store.
+async function fetched(url, missing, bytes) {
   const name = url.pathname.split("/").at(-1);
   const controller = new AbortController();
   const idleTimeoutMs = 60000;
@@ -60,12 +108,12 @@ async function fetched(url, missing) {
   postMessage({ type: "progress", phase: "download", message: `Downloading ${name}…` });
   renew();
   try {
-    const response = await fetch(url, { signal: controller.signal });
+    const response = await fetch(url, { signal: controller.signal, mode: "cors", credentials: "omit", redirect: "follow", cache: "no-store" });
     // a dev server answers a missing file with its page
     if (response.status === 404 || (response.headers.get("content-type") ?? "").startsWith("text/html"))
       throw new ContractError(missing, `${name} is not beside the manifest`);
     if (!response.ok) throw new Error(`HTTP ${response.status}: ${url}`);
-    const total = Number(response.headers.get("content-length"));
+    const total = Number(response.headers.get("content-length")) || (bytes ?? 0);
     let received = 0, updated = -Infinity;
     const stream = response.body.pipeThrough(new TransformStream({
       transform(chunk, output) {
@@ -106,10 +154,13 @@ async function session(graph, provider) {
 
 async function load(root) {
   const manifest = parseManifest(new TextDecoder().decode(await fetched(new URL("manifest.json", root), "bundle/manifest")));
+  notices = [];
+  const files = [];
   const read = async (entry) => {
-    const kept = await cached(entry);
+    const kept = await stored(entry);
+    files.push({ file: entry.file, bytes: entry.bytes, from: kept ? "storage" : "network" });
     if (kept) return kept;
-    const bytes = await fetched(new URL(entry.file, root), "bundle/unavailable");
+    const bytes = await fetched(new URL(entry.file, root), "bundle/unavailable", entry.bytes);
     await checkFile(entry, bytes, sha256);
     await keep(entry, bytes);
     return bytes;
@@ -122,7 +173,7 @@ async function load(root) {
     const { inputMetadata, outputMetadata } = (await session(graph, "wasm")).runner;
     shapes.push({ inputs: described(inputMetadata), outputs: described(outputMetadata) });
   }
-  return { manifest, graphs, state, feeds: checkInputs(manifest, shapes) };
+  return { manifest, graphs, state, feeds: checkInputs(manifest, shapes), files, notices };
 }
 
 const numbers = (data) => (data instanceof BigInt64Array ? Array.from(data, Number) : Array.from(data));
@@ -196,7 +247,8 @@ const onMessage = async ({ data }) => {
       const root = new URL(data.root ?? DEFAULT_ROOT, import.meta.url);
       bundle = await load(root);
       bundles.set(root.href, bundle);
-      postMessage({ type: "ready", manifest: bundle.manifest, feeds: bundle.feeds });
+      // files: where each bundle file came from; notices: what the store could not do
+      postMessage({ type: "ready", manifest: bundle.manifest, feeds: bundle.feeds, files: bundle.files, notices: bundle.notices });
     } else if (data.type === "run" && bundle) {
       // a run that names no bundle takes the last one loaded
       const named = data.root === undefined ? bundle : bundles.get(new URL(data.root, import.meta.url).href);

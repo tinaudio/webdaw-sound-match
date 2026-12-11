@@ -284,7 +284,7 @@ export const newPage = async (context, { gpu = Backend === 'webgpu' } = {}) => {
           this.addEventListener('message', ({ data }) => {
             if (data?.type === 'complete') window.__records.push(data.record);
             if (data?.type === 'progress') log.progress = data.message;
-            else log.replies.push({ type: data?.type, message: data?.message, at: performance.now() });
+            else log.replies.push({ type: data?.type, message: data?.message, files: data?.files, notices: data?.notices, at: performance.now() });
           });
           this.addEventListener('error', (event) => log.errors.push({ message: event.message, at: performance.now() }));
         }

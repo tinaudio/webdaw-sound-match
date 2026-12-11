@@ -2,7 +2,7 @@ import {Arrays, asInstanceOf, Exec, isDefined, isInstanceOf, isNotNull, Option, 
 import {BoxEditing, EditingCheckpoint} from "@opendaw/lib-box"
 import {WclapInstrumentBox} from "@opendaw/studio-boxes"
 import {InstrumentFactories, ProjectQueries, WclapInstrumentBoxAdapter} from "@opendaw/studio-adapters"
-import {Project, WclapBundles, WclapStorage} from "@opendaw/studio-core"
+import {Project, WclapBundles, WclapStorage, Workers} from "@opendaw/studio-core"
 
 // Runs a v2 inference bundle against the plugin it names.
 // The worker runs the bundle's graphs and renders the events they return with the plugin on the track.
@@ -150,7 +150,8 @@ export namespace SoundMatch {
     // fetchBytes for a large file: `size` is used where the server sends no length
     const download = async (path: string, size: number, progress: Procedure<Progress>): Promise<ArrayBuffer> => {
         const name = path.substring(path.lastIndexOf("/") + 1)
-        const response = await fetch(`${Root}/${path}`)
+        // a large file may be redirected to another origin: a CORS request without credentials, never the HTTP cache
+        const response = await fetch(`${Root}/${path}`, {mode: "cors", credentials: "omit", cache: "no-store"})
         const page = (response.headers.get("content-type") ?? "").startsWith("text/html")
         if (!response.ok || page || !isNotNull(response.body)) {throw new Error(`HTTP ${response.status}: ${path}`)}
         const total = Number(response.headers.get("content-length") ?? 0) || size
@@ -294,47 +295,63 @@ export namespace SoundMatch {
     }
 
     const manifest = async (synth: Synth): Promise<Manifest> => {
-        const response = await fetch(`${Root}/${modelPath(synth, "manifest.json")}`)
+        const response = await fetch(`${Root}/${modelPath(synth, "manifest.json")}`, {cache: "no-store"})
         if (!response.ok) {return panic(`HTTP ${response.status}: model manifest`)}
         return response.json()
     }
 
-    // public/sound-match/host/worker.mjs reads the model's files from this cache, by their manifest digests
-    const ModelCache = "sound-match-model"
+    // public/sound-match/host/worker.mjs reads the model's files from this OPFS folder, by their manifest digests
+    const ModelFolder = "sound-match/model"
     const filesOf = ({graphs, state}: Manifest): ReadonlyArray<FileEntry> => [...graphs, state]
     const downloadModel = async (synth: Synth, progress: Procedure<Progress>): Promise<void> => {
         const files = filesOf(await manifest(synth))
-        const cache = await caches.open(ModelCache)
-        const urlOf = ({sha256}: FileEntry): string => `${Root}/cache/${sha256}`
         for (const entry of files) {
-            if (isDefined(await cache.match(urlOf(entry)))) {continue}
-            // unchecked here: the worker checks every file against its digest and drops a copy that differs
-            await cache.put(urlOf(entry), new Response(await download(modelPath(synth, entry.file), entry.bytes, progress)))
+            const path = `${ModelFolder}/${entry.sha256}`
+            if (await Workers.Opfs.exists(path)) {continue}
+            // unchecked here: the worker hashes every stored file before it uses it and drops a copy that differs
+            await Workers.Opfs.write(path, new Uint8Array(await download(modelPath(synth, entry.file), entry.bytes, progress)))
         }
-        // one cache for every synth: a file is dropped when no synth's bundle names it
+        // one folder for every synth: a file is dropped when no synth's bundle names it
         const others = await Promise.all(registry.synths.filter(other => other !== synth)
             .map(other => manifest(other).then(filesOf, () => Arrays.empty<FileEntry>())))
-        const current = new Set([...files, ...others.flat()].map(urlOf))
-        for (const {url} of await cache.keys()) {if (!current.has(url)) {await cache.delete(url)}}
+        const current = new Set([...files, ...others.flat()].map(({sha256}) => sha256))
+        for (const {name} of await Workers.Opfs.list(ModelFolder)) {
+            if (!current.has(name)) {await Workers.Opfs.delete(`${ModelFolder}/${name}`)}
+        }
     }
 
-    // The model's files, downloaded once per browser profile into the cache the worker loads from. It runs outside
+    // The model's files, downloaded once per browser profile into the folder the worker loads from. It runs outside
     // the worker, so a cancelled match (which ends the worker) neither stops a download nor loses a finished one.
-    // Whatever fails here is left to the worker, which downloads for itself and names the failure by the contract.
+    // Whatever fails here is said and left to the worker, which downloads for itself and names the failure by the
+    // contract.
     const storeModel = (synth: Synth, progress: Procedure<Progress>): Promise<void> => {
-        if (!("caches" in globalThis)) {return Promise.resolve()}
         const running = shared(session.models.get(synth.model), progress, () => {session.models.delete(synth.model)},
             report => downloadModel(synth, report))
         session.models.set(synth.model, running)
-        return running.result.catch(() => {})
+        return running.result.catch((reason: unknown) => {
+            const message = `The model was not stored in this browser (${reason instanceof Error ? reason.message : String(reason)})`
+            console.warn(`[sound-match] ${message}`)
+            progress({message})
+        })
     }
 
     // The inputs the synth's bundle declares, read from its manifest without loading the model
     export const bundleInputs = async (synth: Synth): Promise<ReadonlyArray<Input>> => (await manifest(synth)).inputs
 
     // The bundle's state file: the plugin state a device starts from, which the plugin itself parses
-    export const basePreset = async (synth: Synth): Promise<Int8Array> =>
-        new Int8Array(await fetchBytes(modelPath(synth, (await manifest(synth)).state.file)))
+    // The stored copy when it hashes to the manifest's digest, the network otherwise.
+    export const basePreset = async (synth: Synth): Promise<Int8Array> => {
+        const {file, sha256} = (await manifest(synth)).state
+        const path = `${ModelFolder}/${sha256}`
+        if (await Workers.Opfs.exists(path).catch(() => false)) {
+            const kept = await Workers.Opfs.read(path).catch(() => undefined)
+            if (isDefined(kept) && hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(kept)))) === sha256) {
+                return new Int8Array(kept.buffer, kept.byteOffset, kept.byteLength)
+            }
+            console.warn(`[sound-match] The stored ${file} does not match its digest: downloading it`)
+        }
+        return new Int8Array(await fetchBytes(modelPath(synth, file)))
+    }
 
     // The first synth whose bundle this browser stored before, with its base preset: a device that needs no download
     const storedPlugin = async (): Promise<Option<{ synth: Synth, url: string, preset: Int8Array }>> => {

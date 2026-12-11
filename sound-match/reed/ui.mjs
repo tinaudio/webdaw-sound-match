@@ -163,7 +163,12 @@ const run = async () => {
   }
   check('row 8: the worker loaded the Reed bundle from its own directory', await page.evaluate(() => window.__smWorkers.some(({ posted }) => posted.some(({ type }) => type === 'load'))) && requests.includes('bundle/manifest.json'), requests.join(' '));
   // the shipped synth beside it, where its bundle is installed: one profile, both models kept
-  const cached = () => page.evaluate(async () => (await (await caches.open('sound-match-model')).keys()).length);
+  const cached = () => page.evaluate(async () => {
+    let [directory, count] = [await navigator.storage.getDirectory(), 0];
+    try { for (const part of ['sound-match', 'model']) directory = await directory.getDirectoryHandle(part); } catch { return 0; }
+    for await (const name of directory.keys()) count += name.length > 0 ? 1 : 0;
+    return count;
+  });
   const reedFiles = manifest.graphs.length + 1;
   check('the Reed bundle\'s files are in the model cache', (await cached()) >= reedFiles, `${await cached()} files`);
   const model = `${here}../../packages/app/studio/public/sound-match/model/manifest.json`;

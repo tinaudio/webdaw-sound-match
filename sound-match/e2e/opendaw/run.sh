@@ -11,6 +11,11 @@
 # The model runs on the GPU (WebGPU) at 20 steps; the WASM path is run once, at CI's 5 steps. Both numbers are set in
 # lib.mjs. The first match of each v2-match run leaves a Lance dataset and a folder of samples to listen to; SAMPLES_ZIP
 # names a zip that gets every sample of the run, failures included.
+# The model's storage is checked apart, on the deployed shape (large files redirected to another origin):
+#   e2e/opendaw/pages-shape.sh <tree> <large> https://127.0.0.1:<hop port>
+#   node e2e/opendaw/other-origin.mjs <large> <file port> <hop port> <log> &
+#   npx wrangler pages dev <tree> --ip 127.0.0.1 --port <port> &
+#   STUDIO_URL=http://127.0.0.1:<port> node e2e/opendaw/model-cache.mjs --log <log>
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 what="${1:-all}"
