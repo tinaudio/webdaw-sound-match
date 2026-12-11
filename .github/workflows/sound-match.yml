@@ -46,6 +46,8 @@ jobs:
         # upstream's own sources fail no-namespace, and its AGENTS.md asks for namespaces
         run: |
           npx eslint --rule '@typescript-eslint/no-namespace: off' src/sound-match src/service/SoundMatch.ts
+      - name: No machine path, private storage or private repository in the Sound Match files
+        run: sound-match/check-public.sh
       - name: Fetch the plugin module and the base preset from the release sound-match/render.pin names
         env:
           GH_TOKEN: ${{ github.token }}
