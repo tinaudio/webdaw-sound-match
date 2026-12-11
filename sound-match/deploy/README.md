@@ -11,6 +11,8 @@ STUDIO_URL=https://<project>.pages.dev node sound-match/deploy/check.mjs
 STUDIO_URL=https://<project>.pages.dev SM_BACKEND=wasm SM_STEPS=5 node sound-match/deploy/check.mjs
 STUDIO_URL=https://<project>.pages.dev node sound-match/deploy/sessions.mjs   # two sessions of one profile: the second fetches no model file
 STUDIO_URL=https://<project>.pages.dev node sound-match/deploy/examples.mjs   # the listening-examples page at /examples/
+STUDIO_URL=https://<project>.pages.dev node sound-match/deploy/visit.mjs --out <dir>   # a stranger's first visit, timed: --browser, --no-gpu, --viewport, --throttle
+STUDIO_URL=https://<project>.pages.dev node sound-match/deploy/listen.mjs --out <dir>  # each model on a few sounds: reference.wav, match.wav, their distance
 ```
 
 - The model is the release `bundle/bundle.pin` names, verified by `bundle/fetch.mjs`.

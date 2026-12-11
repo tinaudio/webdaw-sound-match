@@ -93,6 +93,17 @@ npm ci && npx turbo build --filter=@opendaw/app-studio
 
 Serve the studio on a port from 8080 to 8089: openDAW's asset host allows only those origins.
 
+## Fuzz
+
+```bash
+STUDIO_URL=https://<host> node sound-match/e2e/opendaw/fuzz.mjs --seed 1 --minutes 60 --bundled
+```
+
+A seeded fuzzer of a served studio: odd input files (`fuzz-files.mjs` makes them from their names), every row of the
+options dialog at random, each model, both backends, and misbehaviour around a match (cancel, undo, reload, two tabs,
+a dropped download, a corrupted stored file). One JSON line per case with its outcome class and the command that
+replays it. Nothing is judged.
+
 ## Artifacts
 
 Nothing the studio or its checks load is copied in by hand.
