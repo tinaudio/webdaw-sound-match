@@ -10,7 +10,7 @@ The host follows the v2 bundle contract; `../packages/app/studio/public/sound-ma
 | Path | What it is |
 | --- | --- |
 | `surge-xt-webclap/` | Builds Surge XT 1.3.4 with its editor as the WCLAP bundle the feature loads |
-| `bundle/` | The model bundles: `fetch.mjs` downloads and verifies the release a pin names. `bundle.pin` is the first model's; every other model of the registry has `models/<modelId>.pin`, and `models.mjs` holds the registry and the pins to each other |
+| `bundle/` | The model bundles: `fetch.mjs` downloads and verifies the release a pin names. `bundle.pin` is the pin of the model in `model/` (Demo); every other model of the registry has `models/<modelId>.pin`, and `models.mjs` holds the registry and the pins to each other |
 | `e2e/opendaw/` | The browser checks and their runner, `run.sh` |
 | `examples/`, `examples.sh`, `examples.pin` | The listening-examples page the site serves at `/examples/`: its style sheets, script, fonts and figure. Its data (`index.html`, `data/manifest.json`, `audio/`) is made by the steering evaluation of `tinaudio/steerable-synth-setter` and is the release `examples.pin` names; `examples.sh publish` releases a new run, `examples.sh install` assembles the page |
 | `e2e/settings/` | The dialog's settings, the studio against Python on the same feeds: `run.sh` |
@@ -64,7 +64,7 @@ The device's **Sound Match** menu, for a bundle that declares two audio inputs:
 
 ## Sounds
 
-Eight sounds come with the site, in `../packages/app/studio/public/sound-match/sounds/`, listed in `sounds.json`
+Four sounds come with the site, in `../packages/app/studio/public/sound-match/sounds/`, listed in `sounds.json`
 beside them: `name`, `file`, `suits` (the audio input a sound is listed first for), `sha256`, `bytes` and `made`.
 Each is three seconds, mono, 16 bit, 44.1 kHz, 265 kB. All are synthesised by `sounds/make.py` as sums of sine
 partials from the numbers in that file; no recording, sample or preset of anyone else's is read, so they are this
@@ -73,18 +73,14 @@ repository's own work under its licence.
 | Sound | Listed first as | How it is made |
 | --- | --- | --- |
 | Bright saw | reference | A sustained sawtooth on A3, with a quieter second voice 8 cents above it |
-| Soft pad | reference | A dark tone on C4 that fades in over a second and out again: twelve partials falling as 1/k^2 |
-| Pluck | reference | A plucked string on G3: every partial starts at once and the higher ones die sooner |
 | Bell | reference | A bell on A4: five partials that are not whole multiples, each with its own decay |
-| Rising line | control sound | One note that glides up two octaves, A2 to A4, at a steady loudness |
 | Swell | control sound | One held note on A3 that swells from nothing to full and back, brightening as it grows |
 | Rhythm | control sound | Short notes on E4 in a long-short-short pattern, hollow in tone (odd partials) |
-| Voice | control sound | A sung-like tone: a pulse train on about D3 with vibrato, shaped by three vowel resonances that move from "ah" to "oo" |
 
 The check fixture `e2e/opendaw/reference.wav` is not one of them: how it was recorded is not written down.
 - **Model: ...**, when the registry names more than one model for the plugin: the model every entry above runs. The
   options dialog has the same selector. The choice is kept on the device and saved with the project; a device that
-  never chose runs the plugin's first row. A matched device keeps the model that made it.
+  never chose runs the plugin's first row, Joint mel. A matched device keeps the model that made it.
 
 To offer the models as separate devices instead, give a row a `name` of its own in `synths.json`: each name gets its
 own Load button and Load Plugin entry, and a device loaded from it runs that row's model.
@@ -117,7 +113,7 @@ Nothing the studio or its checks load is copied in by hand.
 
 | Artifact | Command | Pinned by |
 | --- | --- | --- |
-| Model bundles | `sound-match/bundle.sh` | One pin per model. `bundle/bundle.pin` (the first row's): a release of this repository and the SHA-256 of its manifest. `bundle/models/<modelId>.pin`: the same, and what the bundle was made from. `bundle/publish-model.sh <modelId> <directory>` releases a bundle another repository exported and writes the tag into its pin; a pin without a tag reads its files from `$SOUND_MATCH_LOCAL_MODELS/<modelId>` and checks them against the manifest's SHA-256. For the first: `bundle.sh --build` exports one instead, with the exporter at the commit `carve.pin` names, from a checkpoint and statistics `bundle/bundle.sh` pins by SHA-256. `PROVENANCE.json` beside the bundle records which and the manifest's SHA-256 |
+| Model bundles | `sound-match/bundle.sh` | One pin per model. `bundle/bundle.pin` (the model in `model/`, Demo): a release of this repository and the SHA-256 of its manifest. `bundle/models/<modelId>.pin`: the same, and what the bundle was made from. `bundle/publish-model.sh <modelId> <directory>` releases a bundle another repository exported and writes the tag into its pin; a pin without a tag reads its files from `$SOUND_MATCH_LOCAL_MODELS/<modelId>` and checks them against the manifest's SHA-256. For the first: `bundle.sh --build` exports one instead, with the exporter at the commit `carve.pin` names, from a checkpoint and statistics `bundle/bundle.sh` pins by SHA-256. `PROVENANCE.json` beside the bundle records which and the manifest's SHA-256 |
 | Plugin bundle | `sound-match/plugin.sh` | `plugin.pin`, the SHA-256 of one build by `surge-xt-webclap/build.sh` |
 | Fixture sounds | `e2e/opendaw/FIXTURES.md` | SHA-256 per file |
 | Bundled sounds | `uv run --no-project --python 3.12 --with numpy==2.2.6 python sound-match/sounds/make.py` | `sounds.json`: SHA-256 and length per file; `make.py --check` holds the files to what it writes |

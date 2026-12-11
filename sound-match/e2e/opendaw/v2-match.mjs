@@ -16,7 +16,7 @@
 //   the three predictions must differ: an override that is dropped or swapped would pass a one-sound run. The second
 //   file is a made-up tone, so these two matches assert and leave no evidence.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { launch, newPage, openStart, loadSurgeUi, soundMatchButton, clickButton, runOf, writeEvidence, check, finish, guard, shot, here, out, DialogPattern, Backend, Steps, RenderSeed } from './lib.mjs';
+import { defaultDirectory, launch, newPage, openStart, loadSurgeUi, soundMatchButton, clickButton, runOf, writeEvidence, check, finish, guard, shot, here, out, DialogPattern, Backend, Steps, RenderSeed } from './lib.mjs';
 
 const args = process.argv.slice(2);
 const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
@@ -27,7 +27,7 @@ const given = args.filter((arg) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(arg)).map((ar
 // the step count is lib.mjs's unless the command names one
 const settings = given.some(([name]) => name === 'steps') ? given : [['steps', Steps], ...given];
 const title = `v2 match through the UI (${Backend}, ${settings.find(([name]) => name === 'steps')[1]} steps${process.env.SM_THREADS ? `, ${process.env.SM_THREADS} thread` : ''})`;
-const manifest = JSON.parse(readFileSync(`${here}../../../packages/app/studio/public/sound-match/model/manifest.json`, 'utf8'));
+const manifest = JSON.parse(readFileSync(`${here}../../../packages/app/studio/public/sound-match/${defaultDirectory}manifest.json`, 'utf8'));
 const twoInput = args.includes('--two-input');
 const { browser, context, page, made } = await launch();
 const evidence = option('--evidence') ?? `v2-match-${Backend}`;

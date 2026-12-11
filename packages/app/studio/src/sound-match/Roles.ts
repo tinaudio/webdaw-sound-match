@@ -8,7 +8,7 @@ export namespace Roles {
     // synth-setter's SOLVE_INPUTS: `content` is heard as a spectrogram, `sketch` as three curves over time
     const Captions: Readonly<Record<string, { caption: string, hint: string }>> = {
         content: {caption: "reference", hint: "the sound whose timbre is matched"},
-        sketch: {caption: "control sound", hint: "acoustic controls: pitch, loudness and spectral centroid"}
+        sketch: {caption: "control", hint: "acoustic controls: pitch, loudness and spectral centroid"}
     }
 
     export const captionOf = (name: string): string => Captions[name]?.caption ?? name
@@ -52,7 +52,7 @@ export namespace Roles {
     export const rotate = <FILE extends { name: string }>(assignment: Assignment<FILE>): Assignment<FILE> =>
         assignment.map(({input}, index) => ({input, file: assignment[(index + assignment.length - 1) % assignment.length].file}))
 
-    // "a.wav as reference, b.wav as control sound"
+    // "a.wav as reference, b.wav as control"
     export const describe = (assignment: Assignment<{ name: string }>): string =>
         assignment.map(({input, file}) => `${file.name} as ${captionOf(input)}`).join(", ")
 }

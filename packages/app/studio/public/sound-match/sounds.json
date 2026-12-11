@@ -8,36 +8,12 @@
     "made": "A sustained sawtooth on A3, with a quieter second voice 8 cents above it."
   },
   {
-    "name": "Soft pad",
-    "file": "sounds/soft-pad.wav",
-    "suits": "content",
-    "sha256": "7f2992578648ff77e293dc24a373ba263a8c7ce9fc883baf4b672c2e849c6252",
-    "bytes": 264644,
-    "made": "A dark tone on C4 that fades in over a second and out again: twelve partials falling as 1/k^2."
-  },
-  {
-    "name": "Pluck",
-    "file": "sounds/pluck.wav",
-    "suits": "content",
-    "sha256": "7f969f54db6fc97a82418b078acdcb4cd26ee706468ee2c02358774d6ba79a9d",
-    "bytes": 264644,
-    "made": "A plucked string on G3: every partial starts at once and the higher ones die sooner."
-  },
-  {
     "name": "Bell",
     "file": "sounds/bell.wav",
     "suits": "content",
     "sha256": "6048f74e755a80fc0bd9f8acb3820a74d067ddc278f02449af844e30314de90f",
     "bytes": 264644,
     "made": "A bell on A4: five partials that are not whole multiples, each with its own decay."
-  },
-  {
-    "name": "Rising line",
-    "file": "sounds/rising-line.wav",
-    "suits": "sketch",
-    "sha256": "13f32e083418cc6384c80b633b792ee0b3006c5147a68b06934edea1f9ef2aaa",
-    "bytes": 264644,
-    "made": "One note that glides up two octaves, A2 to A4, at a steady loudness."
   },
   {
     "name": "Swell",
@@ -54,13 +30,5 @@
     "sha256": "4a578b6a46df9aa2c8f1a440f9c9eaa25664f8666ae5dc725f306a41a1396e57",
     "bytes": 264644,
     "made": "Short notes on E4 in a long-short-short pattern, hollow in tone (odd partials)."
-  },
-  {
-    "name": "Voice",
-    "file": "sounds/voice.wav",
-    "suits": "sketch",
-    "sha256": "ef55620e4ac42e15c7d3379d05f02f52a50080e3531facc43ce2af205c2643b7",
-    "bytes": 264644,
-    "made": "A sung-like tone: a pulse train on about D3 with vibrato, shaped by three vowel resonances that move from \"ah\" to \"oo\"."
   }
 ]

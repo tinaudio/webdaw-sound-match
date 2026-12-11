@@ -98,10 +98,10 @@ const run = async () => {
   // 1
   check('1 nothing fetched: the registry was read and no sound file requested', requests.includes('/sound-match/sounds.json') && soundRequests().length === 0, soundRequests().join(' '));
   await openMenu();
-  const Entry = 'Match bundled sounds: reference, then control sound';
+  const Entry = 'Match bundled sounds: reference, then control';
   check(`1 the menu has "${Entry}" and "Listen to a bundled sound"`, await item(Entry).isVisible().catch(() => false) && await item('Listen to a bundled sound').isVisible().catch(() => false));
   check('1 the upload entries are still there', await page.getByText('Match an audio file...', { exact: true }).isVisible().catch(() => false)
-    && await page.getByText('Match a reference and a control sound...', { exact: true }).isVisible().catch(() => false) && await page.getByText('Match with options...', { exact: true }).isVisible().catch(() => false));
+    && await page.getByText('Match a reference and a control...', { exact: true }).isVisible().catch(() => false) && await page.getByText('Match with options...', { exact: true }).isVisible().catch(() => false));
 
   // 2
   await hover(item('Listen to a bundled sound'));
@@ -113,7 +113,7 @@ const run = async () => {
   await page.waitForTimeout(3000);
 
   // 3
-  const [reference, control] = [byName('Bright saw'), byName('Rising line')];
+  const [reference, control] = [byName('Bright saw'), byName('Swell')];
   const pickerCalls = await page.evaluate(() => window.__pickerCalls.length);
   const fetchedBefore = soundRequests().length;
   await openMenu();
@@ -121,11 +121,11 @@ const run = async () => {
   const firstLevel = await page.getByText(/^Reference: /).allTextContents();
   check('3 menu: the first level lists every sound as a reference, the ones that suit it first', JSON.stringify(firstLevel) === JSON.stringify(suited('content').map((name) => `Reference: ${name}`)), firstLevel.join(' | '));
   await hover(item(`Reference: ${reference.name}`));
-  const secondLevel = await page.getByText(/^Control sound: /).allTextContents();
-  check('3 menu: the second level lists every sound as a control sound, the ones that suit it first', JSON.stringify(secondLevel) === JSON.stringify(suited('sketch').map((name) => `Control sound: ${name}`)), secondLevel.join(' | '));
+  const secondLevel = await page.getByText(/^Control: /).allTextContents();
+  check('3 menu: the second level lists every sound as a control sound, the ones that suit it first', JSON.stringify(secondLevel) === JSON.stringify(suited('sketch').map((name) => `Control: ${name}`)), secondLevel.join(' | '));
   await keep('sounds-menu');
-  const menu = await matchAfter(() => clickAt(item(`Control sound: ${control.name}`)));
-  check('3 menu: the match created a device and names both sounds by role', menu.notice.startsWith('Created ') && menu.notice.includes(`with ${reference.name} as reference, ${control.name} as control sound`), menu.notice.slice(0, 220));
+  const menu = await matchAfter(() => clickAt(item(`Control: ${control.name}`)));
+  check('3 menu: the match created a device and names both sounds by role', menu.notice.startsWith('Created ') && menu.notice.includes(`with ${reference.name} as reference, ${control.name} as control`), menu.notice.slice(0, 220));
   check('3 menu: no chooser opened', (await page.evaluate(() => window.__pickerCalls.length)) === pickerCalls);
   check('3 menu: the two files were fetched, nothing else', JSON.stringify(soundRequests().slice(fetchedBefore).sort()) === JSON.stringify([`/sound-match/${reference.file}`, `/sound-match/${control.file}`].sort()), soundRequests().slice(fetchedBefore).join(' '));
   check(`3 menu: the model ran on ${Backend}`, menu.backend === Backend, String(menu.backend));
@@ -143,15 +143,15 @@ const run = async () => {
   const steering = await page.evaluate(() => { const row = document.querySelector('dialog [data-input="sketch_cfg"]'); return { label: row?.querySelector('label')?.textContent, range: row?.querySelector('.range')?.textContent, value: row?.querySelector('[contenteditable]')?.textContent }; });
   const advised = JSON.parse(readFileSync(`${site}synths.json`, 'utf8'))[0].controls.sketch_cfg.advised;
   check('4 dialog: the sketch guidance row reads "Steering strength" with the advised range', steering.label === 'Steering strength' && steering.range === `0 to ${advised}`, JSON.stringify(steering));
-  const [pluck, swell] = [byName('Pluck'), byName('Swell')];
+  const [other, rhythm] = [byName('Bell'), byName('Rhythm')];
   const shown = (input) => page.evaluate((input) => document.querySelector(`dialog [data-input="${input}"] .file`)?.textContent ?? null, input);
   const pick = async (input, sound) => {
     await clickAt(page.locator(`dialog [data-sounds="${input}"]`).getByText(sound.name, { exact: true }));
     await page.waitForFunction(([input, name]) => document.querySelector(`dialog [data-input="${input}"] .file`)?.textContent === name, [input, sound.name], { timeout: 10000 }).catch(() => {});
   };
-  await pick('content', pluck);
-  await pick('sketch', swell);
-  check('4 dialog: a click on a sound puts it in its row', (await shown('content')) === pluck.name && (await shown('sketch')) === swell.name, `${await shown('content')} | ${await shown('sketch')}`);
+  await pick('content', other);
+  await pick('sketch', rhythm);
+  check('4 dialog: a click on a sound puts it in its row', (await shown('content')) === other.name && (await shown('sketch')) === rhythm.name, `${await shown('content')} | ${await shown('sketch')}`);
   await page.waitForTimeout(3000);
   const played = await loudestAfter(() => clickAt(page.locator('dialog [data-input="sketch"] .play')));
   check(`4 dialog: Play in a row sounds (RMS above ${HeardRms})`, played.loudest > HeardRms && played.before < played.loudest / 10, `RMS ${played.before.toExponential(1)} before, ${played.loudest.toFixed(4)} loudest`);
@@ -160,12 +160,12 @@ const run = async () => {
   const setValue = async (input, value) => { await page.locator(`dialog [data-input="${input}"] [contenteditable]`).click(); await page.keyboard.press('Control+a'); await page.keyboard.type(String(value)); await page.keyboard.press('Tab'); };
   await setValue('steps', Steps);
   const usual = await matchAfter(() => clickButton(page, 'Match'));
-  check('4 dialog: two bundled sounds at the bundle\'s default strength: a device, both sounds named', usual.notice.startsWith('Created ') && usual.notice.includes(`with ${pluck.name} as reference, ${swell.name} as control sound`), usual.notice.slice(0, 220));
-  if (usual.feeds) { fed('4 dialog: the content input was fed the reference', usual.feeds.content, pluck); fed('4 dialog: the sketch input was fed the control sound', usual.feeds.sketch, swell); }
+  check('4 dialog: two bundled sounds at the bundle\'s default strength: a device, both sounds named', usual.notice.startsWith('Created ') && usual.notice.includes(`with ${other.name} as reference, ${rhythm.name} as control`), usual.notice.slice(0, 220));
+  if (usual.feeds) { fed('4 dialog: the content input was fed the reference', usual.feeds.content, other); fed('4 dialog: the sketch input was fed the control sound', usual.feeds.sketch, rhythm); }
   await openMenu();
   await clickAt(page.getByText('Match with options...', { exact: true }));
   await page.locator('dialog [data-input]').first().waitFor({ timeout: 30000 });
-  check('4 dialog: the next dialog still holds the two bundled sounds', (await shown('content')) === pluck.name && (await shown('sketch')) === swell.name, `${await shown('content')} | ${await shown('sketch')}`);
+  check('4 dialog: the next dialog still holds the two bundled sounds', (await shown('content')) === other.name && (await shown('sketch')) === rhythm.name, `${await shown('content')} | ${await shown('sketch')}`);
   await setValue('sketch_cfg', advised);
   const strong = await matchAfter(() => clickButton(page, 'Match'));
   check(`4 dialog: at steering strength ${advised} the match is not silent`, strong.notice.startsWith('Created '), strong.notice.slice(0, 220));
@@ -179,10 +179,10 @@ const run = async () => {
   await page.evaluate(() => { window.__pickerQueue.push('reference.wav'); });
   await clickAt(page.locator('dialog [data-input="content"]').getByText('Choose…'));
   await page.waitForFunction(() => document.querySelector('dialog [data-input="content"] .file')?.textContent === 'reference.wav', null, { timeout: 10000 }).catch(() => {});
-  check('5 upload: Choose… puts the user\'s file in the row, the other row keeps its bundled sound', (await shown('content')) === 'reference.wav' && (await shown('sketch')) === swell.name, `${await shown('content')} | ${await shown('sketch')}`);
+  check('5 upload: Choose… puts the user\'s file in the row, the other row keeps its bundled sound', (await shown('content')) === 'reference.wav' && (await shown('sketch')) === rhythm.name, `${await shown('content')} | ${await shown('sketch')}`);
   await setValue('sketch_cfg', 2);
   const mixed = await matchAfter(() => clickButton(page, 'Match'));
-  check('5 upload: a match of the user\'s file and a bundled sound names both', mixed.notice.startsWith('Created ') && mixed.notice.includes(`with reference.wav as reference, ${swell.name} as control sound`), mixed.notice.slice(0, 220));
+  check('5 upload: a match of the user\'s file and a bundled sound names both', mixed.notice.startsWith('Created ') && mixed.notice.includes(`with reference.wav as reference, ${rhythm.name} as control`), mixed.notice.slice(0, 220));
   check('no page error', page.errors.length === 0, page.errors.slice(0, 2).join(' | '));
 };
 await run().catch(guard(browser, title));

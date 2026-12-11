@@ -10,7 +10,7 @@ holds no model constant.
 | `host.mjs` | The contract as pure functions: manifest, input and event checks, the frame rule, each with its error code | this repository's |
 | `host/worker.mjs` | The run: fetch and verify the bundle, run its graphs in order, check the events, render | this repository's |
 | `host/audio.mjs`, `noise.mjs` | Decode a sound to an input's rate and length; seeded normal noise | GPL-3.0 (synth-setter) |
-| `model/`, `models/<modelId>/` (git-ignored) | A v2 bundle each, written by `synth-setter-export`: `manifest.json`, `solve.onnx`, `events.onnx`, `state.bin`. `model/` is the first row's; `sound-match/bundle.sh` installs them all | GPL-3.0; `solve.onnx` embeds PESTO `mir-1k_g7` weights (LGPL-3.0) |
+| `model/`, `models/<modelId>/` (git-ignored) | A v2 bundle each, written by `synth-setter-export`: `manifest.json`, `solve.onnx`, `events.onnx`, `state.bin`. `model/` is the row that names it (Demo); `sound-match/bundle.sh` installs them all | GPL-3.0; `solve.onnx` embeds PESTO `mir-1k_g7` weights (LGPL-3.0) |
 | `ort/` | onnxruntime-web 1.29.0: the WebGPU bundle and the plain WASM bundle | MIT |
 | `plugin-ui/` (git-ignored) | Surge XT 1.3.4 with its editor, built by `surge-xt-webclap/build.sh`: the bundle and its digest `surge-xt-1.3.4.wclap.json` | GPL-3.0-or-later |
 

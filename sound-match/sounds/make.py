@@ -62,27 +62,11 @@ def bright_saw() -> np.ndarray:
     return sum(voices) * envelope(0.01, 2.4, 0.4)
 
 
-def soft_pad() -> np.ndarray:
-    """A dark tone on C4 that fades in over a second and out again: twelve partials falling as 1/k^2."""
-    return partials(steady(261.63), lambda k, _: 1 / k ** 2, 12) * envelope(1.0, 2.0, 0.9)
-
-
-def pluck() -> np.ndarray:
-    """A plucked string on G3: every partial starts at once and the higher ones die sooner."""
-    return partials(steady(196.0), lambda k, _: np.exp(-TIME * (1.2 + 0.9 * k)) / k, 60) * envelope(0.002, 2.6, 0.3)
-
-
 def bell() -> np.ndarray:
     """A bell on A4: five partials that are not whole multiples, each with its own decay."""
     ratios = {1: 1.0, 2: 2.76, 3: 5.40, 4: 8.93, 5: 13.34}
     decays = {1: 1.0, 2: 1.6, 3: 2.4, 4: 3.4, 5: 4.6}
     return partials(steady(440.0), lambda k, _: np.exp(-TIME * decays[k]) / k ** 0.7, 5, lambda k: ratios[k]) * envelope(0.002, 2.6, 0.3)
-
-
-def rising_line() -> np.ndarray:
-    """One note that glides up two octaves, A2 to A4, at a steady loudness."""
-    glide = np.clip(TIME / 2.4, 0, 1)
-    return partials(110.0 * 4 ** glide, lambda k, _: 1 / k, 16) * envelope(0.02, 2.5, 0.3)
 
 
 def swell() -> np.ndarray:
@@ -100,20 +84,6 @@ def rhythm() -> np.ndarray:
         held = length * beat * 0.7
         gate += np.where(since >= 0, np.clip(since / 0.004, 0, 1) * np.exp(-np.clip(since - held, 0, None) / 0.03), 0)
     return partials(steady(329.63), lambda k, _: (k % 2) / k, 40) * gate
-
-
-def voice() -> np.ndarray:
-    """A sung-like tone: a pulse train on about D3 with vibrato, shaped by three vowel resonances that move from "ah" to "oo"."""
-    morph = np.clip((TIME - 0.8) / 1.4, 0, 1)
-    formants = [(730 + (300 - 730) * morph, 90), (1090 + (870 - 1090) * morph, 110), (2440 + (2240 - 2440) * morph, 170)]
-    gains = (1.0, 0.5, 0.25)
-    frequency = 147.0 * (1 - 0.05 * np.clip(TIME / SECONDS, 0, 1)) * (1 + 0.012 * np.sin(2 * np.pi * 5.5 * TIME) * np.clip(TIME / 0.6, 0, 1))
-
-    def level(k: int, hertz: np.ndarray) -> np.ndarray:
-        shaped = sum(gain / (1 + ((hertz - centre) / width) ** 2) for (centre, width), gain in zip(formants, gains))
-        return shaped / k ** 0.5
-
-    return partials(frequency, level, 100) * envelope(0.12, 2.3, 0.6)
 
 
 def samples(make) -> bytes:

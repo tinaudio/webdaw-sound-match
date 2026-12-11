@@ -14,9 +14,11 @@ const title = 'roles';
 const EventBound = 0;
 const [First, Second] = ['reference.wav', 'second.wav'];
 const { browser, context, page } = await launch();
-const manifest = await (await fetch(`${origin}/sound-match/model/manifest.json`)).json();
+// the model a new device runs: the registry's first row
+const [{ model: defaultDirectory }] = await (await fetch(`${origin}/sound-match/synths.json`)).json();
+const manifest = await (await fetch(`${origin}/sound-match/${defaultDirectory}manifest.json`)).json();
 const audio = manifest.inputs.filter(({ kind }) => kind === 'audio').map(({ name }) => name);
-const Entry = 'Match a reference and a control sound';
+const Entry = 'Match a reference and a control';
 const openMenu = async (target = page) => { await soundMatchButton(target).last().click(); await target.waitForTimeout(600); };
 const clickItem = async (text) => {
   const box = await page.getByText(text, { exact: false }).first().boundingBox();
@@ -89,7 +91,7 @@ const run = async () => {
   check('the entry runs a match from one chooser that takes several files', quick !== null
     && (await page.evaluate(() => window.__pickerCalls.at(-1)))?.multiple === true, quick === null ? 'no record' : `${quick.backend}, ${quick.seconds.toFixed(1)} s`);
   if (quick === null) return;
-  check('the result names which file played which role', quick.notice.includes(`with ${First} as reference, ${Second} as control sound`), quick.notice.slice(0, 200));
+  check('the result names which file played which role', quick.notice.includes(`with ${First} as reference, ${Second} as control`), quick.notice.slice(0, 200));
   await shot(page, 'roles-2-result');
   await keep('roles-result');
   await closed();
@@ -106,12 +108,12 @@ const run = async () => {
   const distance = eventDistance(quick.events, dialog.events);
   check(`the entry's events equal the dialog's: largest difference over every column <= ${EventBound}`, distance <= EventBound,
     `${distance}; ${quick.events.parameters.length} parameter events, ${quick.events.notes.length} note events`);
-  check('the dialog names the roles too', dialog.notice.includes(`with ${First} as reference, ${Second} as control sound`), dialog.notice.slice(0, 200));
+  check('the dialog names the roles too', dialog.notice.includes(`with ${First} as reference, ${Second} as control`), dialog.notice.slice(0, 200));
   await closed();
 
   // the rest is about what is posted, not what the model makes of it: cut to Steps
   await page.evaluate((steps) => { window.__runSteps = steps; }, Steps);
-  const Again = `Match again: ${Second} as reference, ${First} as control sound`;
+  const Again = `Match again: ${Second} as reference, ${First} as control`;
   await openMenu();
   const againShown = await page.getByText(Again, { exact: false }).first().isVisible().catch(() => false);
   check(`the menu offers "${Again}"`, againShown);
@@ -122,7 +124,7 @@ const run = async () => {
     const swapped = await runAfter(() => clickItem(Again));
     check('it swaps the two files without a chooser', swapped !== null && swapped.feeds[audio[0]] === quick.feeds[audio[1]] && swapped.feeds[audio[1]] === quick.feeds[audio[0]]
       && (await page.evaluate(() => window.__pickerCalls.length)) === calls, swapped === null ? 'no record' : JSON.stringify(swapped.feeds));
-    check('and names the swapped roles', swapped?.notice.includes(`with ${Second} as reference, ${First} as control sound`) === true, swapped?.notice.slice(0, 200));
+    check('and names the swapped roles', swapped?.notice.includes(`with ${Second} as reference, ${First} as control`) === true, swapped?.notice.slice(0, 200));
     await closed();
   } else await page.keyboard.press('Escape');
 
@@ -131,7 +133,7 @@ const run = async () => {
   await openMenu();
   const asked = await runAfter(async () => {
     await clickItem(Entry);
-    const prompt = page.getByText(`${First} as reference. Now choose the file for the control sound`, { exact: false }).first();
+    const prompt = page.getByText(`${First} as reference. Now choose the file for the control`, { exact: false }).first();
     check('one file picked: the second is asked for, by its role', await prompt.waitFor({ timeout: 10000 }).then(() => true, () => false));
     await shot(page, 'roles-5-second-file');
     await clickButton(page, 'Choose...');
@@ -160,7 +162,7 @@ const run = async () => {
   await shot(page, 'roles-6-cleared');
   const cleared = await runAfter(() => clickButton(page, 'Match'));
   check('the match after Clear feeds the first file to both inputs', cleared !== null && cleared.feeds[audio[1]] === cleared.feeds[audio[0]] && cleared.feeds[audio[0]] === quick.feeds[audio[0]], cleared === null ? 'no record' : JSON.stringify(cleared.feeds));
-  check('and names one file', cleared?.notice.includes(`from ${First}:`) === true && !cleared.notice.includes('control sound'), cleared?.notice.slice(0, 160));
+  check('and names one file', cleared?.notice.includes(`from ${First}:`) === true && !cleared.notice.includes(' as control'), cleared?.notice.slice(0, 160));
   await closed();
   await openDialog();
   check('the dialog after that has no file in the second row', (await fileShown(audio[1])) === 'the reference file', String(await fileShown(audio[1])));
@@ -169,7 +171,7 @@ const run = async () => {
 
   // 5: the same studio with a manifest that declares one audio input (the graphs are not loaded for a menu)
   const single = await newPage(context);
-  await single.route('**/sound-match/model/manifest.json', async (route) => {
+  await single.route(`**/sound-match/${defaultDirectory}manifest.json`, async (route) => {
     const body = await (await route.fetch()).json();
     const first = body.inputs.find(({ kind }) => kind === 'audio');
     await route.fulfill({ json: { ...body, inputs: body.inputs.filter((input) => input.kind !== 'audio' || input === first) } });
@@ -181,7 +183,7 @@ const run = async () => {
   await single.waitForTimeout(1500);
   await openMenu(single);
   const plain = await single.getByText('Match an audio file', { exact: false }).first().isVisible().catch(() => false);
-  const twoFiles = await single.getByText('Match a reference and a control sound', { exact: false }).first().isVisible().catch(() => false);
+  const twoFiles = await single.getByText('Match a reference and a control', { exact: false }).first().isVisible().catch(() => false);
   check('a bundle that declares one audio input has the plain entry and no two-file entry', plain && !twoFiles, `plain ${plain}, two files ${twoFiles}`);
   await shot(single, 'roles-7-one-input');
 };

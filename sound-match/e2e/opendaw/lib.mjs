@@ -41,6 +41,8 @@ const sha256 = (path) => new Promise((resolve, reject) => {
   const hash = createHash('sha256');
   createReadStream(path).on('data', (chunk) => hash.update(chunk)).on('end', () => resolve(hash.digest('hex'))).on('error', reject);
 });
+// the directory of the model a new device runs: the registry's first row
+export const defaultDirectory = JSON.parse(readFileSync(`${publicDir}synths.json`, 'utf8'))[0].model;
 export const provenance = async () => {
   const carve = pin('carve.pin');
   const bundle = pin('bundle/bundle.pin');
@@ -57,7 +59,17 @@ export const provenance = async () => {
   }
   const pluginSha256 = await sha256(`${publicDir}plugin-ui/${plugin.PLUGIN_FILE}`).catch(() => null);
   if (pluginSha256 !== plugin.PLUGIN_SHA256) throw new Error(`the plugin bundle is ${pluginSha256 ?? 'missing'}, plugin.pin names ${plugin.PLUGIN_SHA256} (sound-match/plugin.sh)`);
-  return { source: made.release !== undefined ? `release ${made.release}` : `${made.carveRepo} at ${made.carveCommit}`, manifestSha256, pluginSha256 };
+  const installed = { source: made.release !== undefined ? `release ${made.release}` : `${made.carveRepo} at ${made.carveCommit}`, manifestSha256, pluginSha256 };
+  if (defaultDirectory === 'model/') return installed;
+  // a new device runs the registry's first row: when that is not model/, the run is stated as that model's bundle
+  const other = JSON.parse(readFileSync(`${publicDir}${defaultDirectory}PROVENANCE.json`, 'utf8'));
+  const pinned = pin(`bundle/models/${other.modelId}.pin`);
+  const otherSha256 = await sha256(`${publicDir}${defaultDirectory}manifest.json`);
+  if (other.manifestSha256 !== otherSha256 || pinned.manifestSha256 !== otherSha256) throw new Error(`${defaultDirectory} is not the bundle bundle/models/${other.modelId}.pin names`);
+  for (const [file, digest] of Object.entries(other.files)) {
+    if (await sha256(`${publicDir}${defaultDirectory}${file}`) !== digest) throw new Error(`${defaultDirectory}${file} does not match PROVENANCE.json`);
+  }
+  return { source: `${other.modelName}, ${other.release !== undefined ? `release ${other.release}` : other.source}`, manifestSha256: otherSha256, pluginSha256 };
 };
 
 // ---- evidence of a real match ----
