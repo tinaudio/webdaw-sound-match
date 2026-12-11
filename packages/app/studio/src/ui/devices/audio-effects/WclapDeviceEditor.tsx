@@ -20,6 +20,7 @@ import {
     Optional,
     RuntimeNotifier,
     StringComparator,
+    Terminable,
     Terminator,
     UUID
 } from "@opendaw/lib-std"
@@ -57,7 +58,7 @@ import {populateSidechainMenu} from "@/ui/devices/SidechainButton"
 
 const className = Html.adoptStyleSheet(css, "WclapDeviceEditor")
 
-// shared by every device's Sound Match menu: the bundle's inputs, and the last match that gave each its own file
+// shared by every device's Sound Match menu, by bundle directory: the bundle's inputs, and the last match that gave each its own file
 const quick: { inputs: Map<string, ReadonlyArray<SoundMatch.Input>>, last: Map<string, Roles.Assignment<File>> } = {inputs: new Map(), last: new Map()}
 
 // One editor for both device kinds, the window lives in WclapWindows
@@ -271,6 +272,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
                 editing.modify(() => {
                     WclapStates.select(adapter.box, url, synth.clapId)
                     adapter.box.pluginState.setValue(preset)
+                    if (adapter instanceof WclapInstrumentBoxAdapter) {SoundMatch.keep(adapter.box, synth)}
                     WclapStates.name(project, adapter.box, previous, synth.name)
                 })
                 refreshStored()
@@ -286,7 +288,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
     const runSoundMatch = async (settings: SoundMatch.Settings, sourceName: string, note: string,
                                  from: string = `from ${sourceName}`): Promise<void> => {
         if (!(adapter instanceof WclapInstrumentBoxAdapter)) {return}
-        const held = SoundMatch.synthOf(adapter.box.clapId.getValue())
+        const held = SoundMatch.synthFor(adapter.box)
         const blocked = held.match({
             none: () => Option.wrap("the device holds no plugin Sound Match knows"),
             some: synth => SoundMatch.blocked(adapter, synth)
@@ -335,6 +337,9 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
                 + (note.length > 0 ? ` Note: ${note}.` : "")
         })
     }
+    // the plugin on the device with the model chosen on it
+    const heldSynth = (): Option<SoundMatch.Synth> =>
+        adapter instanceof WclapInstrumentBoxAdapter ? SoundMatch.synthFor(adapter.box) : Option.None
     const soundMatch = async (): Promise<void> => {
         const files = await SoundMatch.chooseSounds("Target sound", false,
             message => RuntimeNotifier.notify({message, icon: "Warning"}))
@@ -344,15 +349,22 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
             RuntimeNotifier.notify({message: `Sound Match failed: ${SoundMatch.explain(read.error)}`, icon: "Warning"})
             return
         }
-        const unheard = SoundMatch.synthOf(adapter.clapIdField.getValue()).mapOr(synth => SoundMatch.unheard(synth, read.value), "")
+        const unheard = heldSynth().mapOr(synth => SoundMatch.unheard(synth, read.value), "")
         await runSoundMatch(SoundMatch.demoSettings(read.value.bytes), files[0].name, unheard)
     }
-    // the inputs and the last assignment are kept per plugin: each synth's bundle has its own audio inputs
-    const quickInputs = (): ReadonlyArray<SoundMatch.Input> => quick.inputs.get(adapter.clapIdField.getValue()) ?? Arrays.empty()
+    // the inputs and the last assignment are kept per model: each bundle has its own audio inputs
+    const quickInputs = (): ReadonlyArray<SoundMatch.Input> =>
+        heldSynth().mapOr(synth => quick.inputs.get(synth.model) ?? Arrays.empty(), Arrays.empty())
+    // the menu is built in the click that opens it, so the chosen bundle's inputs are read before
+    const readQuickInputs = (): void => heldSynth().ifSome(synth => {
+        if (quick.inputs.has(synth.model)) {return}
+        SoundMatch.bundleInputs(synth).then(inputs => {quick.inputs.set(synth.model, inputs)},
+            reason => console.warn(`[sound-match] no quick entries: ${SoundMatch.explain(reason)}`))
+    })
     const warn = (message: string): void => RuntimeNotifier.notify({message, icon: "Warning"})
     // one file per audio input, every value at the bundle's default
     const matchAssignment = async (assignment: Roles.Assignment<File>): Promise<void> => {
-        const held = SoundMatch.synthOf(adapter.clapIdField.getValue())
+        const held = heldSynth()
         if (held.isEmpty()) {return}
         const synth = held.unwrap("held")
         const audio: Record<string, ArrayBuffer> = {}
@@ -364,7 +376,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
             const unheard = SoundMatch.unheard(synth, read.value)
             if (unheard.length > 0) {notes.push(`${file.name}: ${unheard}`)}
         }
-        quick.last.set(synth.clapId, assignment)
+        quick.last.set(synth.model, assignment)
         const [{input: first, file: source}] = assignment
         await runSoundMatch({...SoundMatch.demoSettings(audio[first]), audio}, source.name, notes.join("; "),
             `with ${Roles.describe(assignment)}`)
@@ -397,7 +409,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         none: () => [],
         some: label => [
             MenuItem.default({label}).setTriggerProcedure(() => {matchRoles()}),
-            ...Option.wrap(quick.last.get(adapter.clapIdField.getValue())).map(last => Roles.rotate(last)).match({
+            ...heldSynth().flatMap(synth => Option.wrap(quick.last.get(synth.model))).map(last => Roles.rotate(last)).match({
                 none: () => [],
                 some: next => [MenuItem.default({label: `Match again: ${Roles.describe(next)}`})
                     .setTriggerProcedure(() => {matchAssignment(next)})]
@@ -418,19 +430,38 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
                 .setTriggerProcedure(() => audition(({reference}) => reference))
         ]
     })
+    const chooseModel = (synth: SoundMatch.Synth): void => {
+        if (!(adapter instanceof WclapInstrumentBoxAdapter)) {return}
+        SoundMatch.choose(project, adapter.box, synth)
+    }
+    const openOptions = (): void => heldSynth().ifSome(synth =>
+        SoundMatchDialog.open(synth, SoundMatch.modelsOf(synth.clapId),
+            ({settings, sourceName, note, from}) => {runSoundMatch(settings, sourceName, note, from)},
+            other => {
+                chooseModel(other)
+                openOptions()
+            })
+            .catch(error => RuntimeNotifier.notify({
+                message: `Sound Match failed: ${SoundMatch.explain(error)}`, icon: "Warning"
+            })))
+    // only for a plugin with more than one model: the checked one is what every entry of this menu runs
+    const modelItems = (): ReadonlyArray<MenuItem> => heldSynth().match({
+        none: () => [],
+        some: held => {
+            const models = SoundMatch.modelsOf(held.clapId)
+            return models.length < 2 ? [] : [MenuItem.default({label: `Model: ${held.modelName}`, separatorBefore: true})
+                .setRuntimeChildrenProcedure(sub => sub.addMenuItem(...models.map(synth =>
+                    MenuItem.default({label: synth.modelName, checked: synth === held})
+                        .setTriggerProcedure(() => chooseModel(synth)))))]
+        }
+    })
     const soundMatchMenu = MenuItem.root().setRuntimeChildrenProcedure(parent => parent.addMenuItem(
         ...auditionItems(),
         MenuItem.default({label: "Match an audio file...", separatorBefore: SoundMatch.auditionOf(uuidString).nonEmpty()})
             .setTriggerProcedure(() => {soundMatch()}),
         ...roleItems(),
-        MenuItem.default({label: "Match with options...", separatorBefore: true})
-            .setTriggerProcedure(() => {
-                SoundMatch.synthOf(adapter.clapIdField.getValue()).ifSome(synth =>
-                    SoundMatchDialog.open(synth, ({settings, sourceName, note, from}) => {runSoundMatch(settings, sourceName, note, from)})
-                        .catch(error => RuntimeNotifier.notify({
-                            message: `Sound Match failed: ${SoundMatch.explain(error)}`, icon: "Warning"
-                        })))
-            })
+        MenuItem.default({label: "Match with options...", separatorBefore: true}).setTriggerProcedure(openOptions),
+        ...modelItems()
     ))
     // an instrument that holds no plugin offers each synth's plugin in one click; the download shows on the device
     const loadSoundMatchGroup: HTMLElement = <div className="group hidden"/>
@@ -462,11 +493,12 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
     }
     // a plugin that is not built has no digest and so no size: its Load click reports that
     SoundMatch.synths()
-        .then(synths => Promise.all(synths.map(async synth =>
+        .then(() => Promise.all(SoundMatch.entries().map(async synth =>
             loadButton(synth, Option.wrap(await SoundMatch.pluginSize(synth).catch(() => undefined))))))
         .then(buttons => {
             loadSoundMatchGroup.replaceChildren(...buttons)
             showSoundMatch()
+            readQuickInputs()
         }, (reason: unknown) => console.warn(reason))
     // The hub notifies per child, so an earlier child's notification sees later children without an adapter yet
     const parameterOf = (paramBox: WclapParameterBox): Optional<AutomatableParameterFieldAdapter> =>
@@ -601,10 +633,10 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
                             engine.wclapRetry(url)
                             select(url, info)
                         })))),
-            ...SoundMatch.known().map((synth, index) => MenuItem.default({
+            ...SoundMatch.entries().map((synth, index) => MenuItem.default({
                 label: synth.name, separatorBefore: index === 0, hidden: kind !== "instrument",
                 selectable: adapter.box.parameters.pointerHub.isEmpty(),
-                checked: adapter.clapIdField.getValue() === synth.clapId
+                checked: heldSynth().mapOr(held => held.name === synth.name, false)
             }).setTriggerProcedure(() => useSoundMatchPlugin(synth))),
             MenuItem.default({label: "Import WebCLAP...", separatorBefore: SoundMatch.known().length === 0})
                 .setTriggerProcedure(() => {
@@ -820,14 +852,11 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         adapter.clapIdField.catchupAndSubscribe(field => {
             pluginButtons.classList.toggle("hidden", field.getValue().length === 0)
             showSoundMatch()
-            // the menu is built in the click that opens it, so the bundle's inputs are read before
-            SoundMatch.synthOf(field.getValue()).ifSome(synth => {
-                if (quick.inputs.has(synth.clapId)) {return}
-                SoundMatch.bundleInputs(synth).then(inputs => {quick.inputs.set(synth.clapId, inputs)},
-                    reason => console.warn(`[sound-match] no quick entries: ${SoundMatch.explain(reason)}`))
-            })
+            readQuickInputs()
             showPlugin()
         }),
+        adapter instanceof WclapInstrumentBoxAdapter
+            ? SoundMatch.subscribeChoice(adapter.box, readQuickInputs) : Terminable.Empty,
         adapter.urlField.subscribe(showPlugin),
         engine.subscribeWclapStatus(uuidString, status => {
             state.ready = status.state === "ready"

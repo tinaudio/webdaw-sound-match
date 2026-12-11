@@ -18,9 +18,22 @@ for (const ort of [ortCpu, ortGpu]) ort.env.logLevel = "error";
 const ERROR_ONLY = 3;
 // The render stage (src/sound-match/BridgeRender.ts) is bundled with the app: the entry hands it over through `install`.
 let renderer;
-// every bundle this worker loaded, by its directory's url; `bundle` is the last one
+// the bundle this worker holds, by its directory's url: one at a time, so a second model costs its load time when it
+// is chosen and no memory while it is not. Its files stay in the store below. A load that says `hold` keeps the
+// bundles loaded before it: the studio never says it, the checks do, to measure what holding them all costs.
 const bundles = new Map();
 let bundle;
+async function release() {
+  for (const { graphs } of bundles.values()) {
+    for (const graph of graphs) {
+      for (const { runner } of Object.values(graph.sessions)) await runner.release().catch((error) => notice(`A session of ${graph.file} was not released (${reason(error)})`));
+      graph.sessions = {};
+      graph.bytes = undefined;
+    }
+  }
+  bundles.clear();
+  bundle = undefined;
+}
 const DEFAULT_ROOT = "../model/";
 // the bridge exposes one note input port
 const NOTE_PORTS = 1;
@@ -247,7 +260,8 @@ const onMessage = async ({ data }) => {
         threads(data.threads);
       }
       const root = new URL(data.root ?? DEFAULT_ROOT, import.meta.url);
-      bundle = await load(root);
+      if (!data.hold) await release();
+      bundle = bundles.get(root.href) ?? await load(root);
       bundles.set(root.href, bundle);
       // files: where each bundle file came from; notices: what the store could not do
       postMessage({ type: "ready", manifest: bundle.manifest, feeds: bundle.feeds, files: bundle.files, notices: bundle.notices });

@@ -250,7 +250,7 @@ export const newPage = async (context, { gpu = Backend === 'webgpu', realPicker 
   await page.route(/https:\/\/(api|assets)\.opendaw\.studio\/.*/, (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: '[]', headers: { 'access-control-allow-origin': '*' },
   }));
-  await page.addInitScript(({ keepGpu, threads, realPicker, runSteps, renderSeed }) => {
+  await page.addInitScript(({ keepGpu, threads, realPicker, runSteps, renderSeed, hold }) => {
     // the app's "auto" backend takes any adapter, and without GpuArgs that is none or SwiftShader, far slower than WASM
     if (!keepGpu) Object.defineProperty(navigator, 'gpu', { value: undefined });
     performance.setResourceTimingBufferSize(100000);
@@ -311,7 +311,9 @@ export const newPage = async (context, { gpu = Backend === 'webgpu', realPicker 
           this.addEventListener('message', ({ data }) => {
             if (data?.type === 'complete') window.__records.push(data.record);
             if (data?.type === 'progress') log.progress = data.message;
-            else log.replies.push({ type: data?.type, message: data?.message, files: data?.files, notices: data?.notices, at: performance.now() });
+            // graphs: the digests of the manifest a `ready` answers with, which the worker held every loaded file to
+            else log.replies.push({ type: data?.type, message: data?.message, files: data?.files, notices: data?.notices, at: performance.now(),
+              graphs: data?.manifest?.graphs?.map(({ sha256 }) => sha256) });
           });
           this.addEventListener('error', (event) => log.errors.push({ message: event.message, at: performance.now() }));
         }
@@ -321,20 +323,22 @@ export const newPage = async (context, { gpu = Backend === 'webgpu', realPicker 
         return super.terminate();
       }
       postMessage(message, ...rest) {
-        this.__log?.posted.push({ type: message?.type, at: performance.now() });
+        this.__log?.posted.push({ type: message?.type, root: message?.root, at: performance.now() });
         // SM_THREADS: the load names ORT's thread count, as the worker's `load` message allows; the UI itself never does
         if (this.__log && threads && message?.type === 'load') message = { ...message, threads };
+        // SM_HOLD=1: the worker keeps every bundle it loaded, which the studio never asks for
+        if (this.__log && hold && message?.type === 'load') message = { ...message, hold: true };
         // window.__runSteps does the same from inside a check, for the runs after it is set
         const cut = window.__runSteps ?? runSteps;
         if (this.__log && cut !== null && message?.type === 'run' && message.feeds.steps !== undefined) message = { ...message, feeds: { ...message.feeds, steps: [cut] } };
         // the checks pin the plugin's clock, as the worker's `run` message allows; the UI itself never does
         if (this.__log && renderSeed !== null && message?.type === 'run') message = { ...message, renderSeed };
         // what a run was fed, by input name, for the dataset of the run
-        if (this.__log && message?.type === 'run') window.__runs.push({ feeds: message.feeds, backend: message.backend, url: this.__url });
+        if (this.__log && message?.type === 'run') window.__runs.push({ feeds: message.feeds, backend: message.backend, url: this.__url, root: message.root });
         return super.postMessage(message, ...rest);
       }
     };
-  }, { keepGpu: gpu, threads: process.env.SM_THREADS ? Number(process.env.SM_THREADS) : null, realPicker, runSteps, renderSeed: RenderSeed });
+  }, { keepGpu: gpu, threads: process.env.SM_THREADS ? Number(process.env.SM_THREADS) : null, realPicker, runSteps, renderSeed: RenderSeed, hold: process.env.SM_HOLD === '1' });
   return page;
 };
 

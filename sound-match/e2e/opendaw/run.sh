@@ -48,6 +48,7 @@ if [ "$what" != unit ]; then
   check "cancel: the worker is ended, nothing is created, the next match runs" node "$here/cancel.mjs"
   check "worker death: a failure notice, nothing created, the next match runs" node "$here/worker-death.mjs"
   check "roles: the two-file entry equals the dialog's match of the same files, names the roles, swaps them; the dialog's Clear" node "$here/roles.mjs"
+  check "model choice: the chosen model runs, its files are fetched and the other's stay, both quick entries and a reloaded project follow it" node "$here/choice.mjs"
   # the browser's own file chooser needs a display of its own: a virtual X server and a window manager
   if command -v xvfb-run > /dev/null && command -v openbox > /dev/null && command -v xwininfo > /dev/null; then
     check "file chooser: the browser's own comes up after every match, dismissal and cancel, or says why not" "$here/picker.sh"

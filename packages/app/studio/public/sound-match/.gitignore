@@ -2,3 +2,5 @@
 /plugin-ui/
 # a v2 bundle written by synth-setter-export: about 270 MB, never committed
 /model/
+# every other model of the registry, installed by sound-match/bundle.sh
+/models/

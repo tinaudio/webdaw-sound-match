@@ -4,6 +4,8 @@
     "name": "Reed (checks)",
     "clapId": "test.sound-match.reed",
     "plugin": "reed/reed.wclap.json",
+    "modelId": "reed",
+    "modelName": "Reed",
     "model": "reed/bundle/",
     "clip": {"sampleRate": 48000, "frames": 72000},
     "controls": {

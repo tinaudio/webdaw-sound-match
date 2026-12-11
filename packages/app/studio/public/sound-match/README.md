@@ -5,17 +5,18 @@ holds no model constant.
 
 | Path | What it is | Licence |
 | --- | --- | --- |
-| `synths.json` | The synths Sound Match is offered for, one row each: `name`, `clapId`, `plugin` (the digest file beside the plugin bundle), `model` (the bundle's directory), `clip` (the sample rate and length a prediction is rendered to), `controls` (caption, control and range of the bundle's value inputs, by input name). The one place a synth is named; a second synth is a second row | this repository's |
+| `synths.json` | The synths Sound Match is offered for, one row for each model of each plugin: `name`, `clapId`, `plugin` (the digest file beside the plugin bundle), `modelId` (what a device keeps of the chosen model), `modelName` (its caption), `model` (the bundle's directory), `clip` (the sample rate and length a prediction is rendered to), `controls` (caption, control and range of the bundle's value inputs, by input name). The one place a synth or a model is named. Rows of one `name` are one device entry whose Sound Match menu and options dialog choose among the rows of its `clapId`; the first is what a device runs until another is chosen. A row with a `name` of its own is a device entry of its own | this repository's |
 | `host.mjs` | The contract as pure functions: manifest, input and event checks, the frame rule, each with its error code | this repository's |
 | `host/worker.mjs` | The run: fetch and verify the bundle, run its graphs in order, check the events, render | this repository's |
 | `host/audio.mjs`, `noise.mjs` | Decode a sound to an input's rate and length; seeded normal noise | GPL-3.0 (synth-setter) |
-| `model/` (git-ignored) | A v2 bundle written by `synth-setter-export`: `manifest.json`, `solve.onnx`, `events.onnx`, `state.bin` | GPL-3.0; `solve.onnx` embeds PESTO `mir-1k_g7` weights (LGPL-3.0) |
+| `model/`, `models/<modelId>/` (git-ignored) | A v2 bundle each, written by `synth-setter-export`: `manifest.json`, `solve.onnx`, `events.onnx`, `state.bin`. `model/` is the first row's; `sound-match/bundle.sh` installs them all | GPL-3.0; `solve.onnx` embeds PESTO `mir-1k_g7` weights (LGPL-3.0) |
 | `ort/` | onnxruntime-web 1.29.0: the WebGPU bundle and the plain WASM bundle | MIT |
 | `plugin-ui/` (git-ignored) | Surge XT 1.3.4 with its editor, built by `surge-xt-webclap/build.sh`: the bundle and its digest `surge-xt-1.3.4.wclap.json` | GPL-3.0-or-later |
 
 ## Limits
 
 - A match cannot be interrupted: the studio cancels by terminating the worker.
+- The worker holds one bundle. Choosing another model releases its sessions and loads the other from storage.
 - A failure is an `error` reply with the contract's code and a message.
 - The WebGPU bundle's WASM kernels have no float64, which the event columns use: CPU runs use the plain WASM bundle.
 - The bridge does not re-send a parameter value equal to the one the plugin holds, and exposes one note port.

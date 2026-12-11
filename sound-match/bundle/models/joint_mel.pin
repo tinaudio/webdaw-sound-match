@@ -1,0 +1,16 @@
+# The joint_mel model bundle (run joint_mel_2m_partialwarm). What it is made from is stated here and copied into a release's
+# PROVENANCE.md by bundle/publish-model.sh, which also writes tag and smokeSha256. The checkpoint and its statistics
+# are public on Hugging Face. exportCommit, on the exporter's main, writes this bundle byte for byte; the release
+# named here was exported from that code before it was merged.
+repo=tinaudio/webdaw-sound-match
+tag=sound-match-model-joint-mel-v2
+manifestSha256=b97cb169aa177bca1ff4b74580bcebb6420c95632b94b8488a0ebd8bb58d3e14
+smokeSha256=7403c6ad0210e246f63845bed3bb41693d12d1d3758f951b3d7a36e15097f087
+source=tinaudio/steerable-synth-setter main at 9647b2531548880647661f9ce4b7f270cad860b8, checkpoint joint_mel_2m_partialwarm
+checkpointUri=hf://khaledtin/surge-browser-comparison@ebdd0d30729b29fc2d3b2e7e3b9a4c80316d7d23/checkpoints/simple-joint-mel/model.ckpt
+checkpointSha256=71cfb09bd2112543e37f2796c29b5df5fb1a9f1b3b899600003802a6fb42d3ca
+exportRepo=tinaudio/steerable-synth-setter
+exportBranch=main
+exportCommit=9647b2531548880647661f9ce4b7f270cad860b8
+statisticsUri=hf://khaledtin/surge-browser-comparison@ebdd0d30729b29fc2d3b2e7e3b9a4c80316d7d23/checkpoints/simple-joint-mel/stats.npz
+statisticsSha256=c0c45d75a8b77004b3802c761bc77b5b34e7709a08343b2cf70fee04b7f52a19

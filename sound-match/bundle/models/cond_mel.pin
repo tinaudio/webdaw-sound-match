@@ -1,0 +1,16 @@
+# The cond_mel model bundle (run cond_mel_2m_partialwarm). What it is made from is stated here and copied into a release's
+# PROVENANCE.md by bundle/publish-model.sh, which also writes tag and smokeSha256. The checkpoint and its statistics
+# are public on Hugging Face. exportCommit, on the exporter's main, writes this bundle byte for byte; the release
+# named here was exported from that code before it was merged.
+repo=tinaudio/webdaw-sound-match
+tag=sound-match-model-cond-mel-v2
+manifestSha256=1f2db50bbebfe4893ca104f5b3db5445216ac08bf4118fcb18167ca7d23a11ab
+smokeSha256=eb6f898b76c5484d1f6b22c902137e05b9d5284d7b527c121b86be039174fad6
+source=tinaudio/steerable-synth-setter main at 9647b2531548880647661f9ce4b7f270cad860b8, checkpoint cond_mel_2m_partialwarm
+checkpointUri=hf://khaledtin/surge-browser-comparison@ebdd0d30729b29fc2d3b2e7e3b9a4c80316d7d23/checkpoints/simple-cond-mel/model.ckpt
+checkpointSha256=98ed31c3bc42fc273202ecf95b6d71001f43c9e00992dc29931ef2da1fc557b5
+exportRepo=tinaudio/steerable-synth-setter
+exportBranch=main
+exportCommit=9647b2531548880647661f9ce4b7f270cad860b8
+statisticsUri=hf://khaledtin/surge-browser-comparison@ebdd0d30729b29fc2d3b2e7e3b9a4c80316d7d23/checkpoints/simple-cond-mel/stats.npz
+statisticsSha256=c0c45d75a8b77004b3802c761bc77b5b34e7709a08343b2cf70fee04b7f52a19

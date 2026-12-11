@@ -48,20 +48,26 @@ const refusal = ({label, control, min, max}: Presentation, value: number): strin
     return undefined
 }
 
-// The choices of the last match, offered again by the next dialog; a file or value is kept by its input's name,
-// per synth (by CLAP id): two bundles may name an input alike
+// The choices of the last match, offered again by the next dialog, by input name. Values are kept per model (by
+// bundle directory): two bundles may name an input alike and default it differently. Files are kept per plugin (by
+// CLAP id), so the sound chosen for one model is there for the plugin's next model, where it names the same input.
 type Kept = { files: Map<string, File>, values: Map<string, number> }
 const remembered = {
-    inputs: new Map<string, Kept>(),
+    files: new Map<string, Map<string, File>>(),
+    values: new Map<string, Map<string, number>>(),
     seed: SoundMatch.DefaultSeed,
     backend: "auto" as SoundMatch.Backend,
     threads: SoundMatch.DefaultThreads
 }
 const ThreadsGuard = {guard: (count: number): number => clamp(Math.round(count), 1, SoundMatch.MaxThreads)}
 
-const open = async (synth: SoundMatch.Synth, onMatch: Procedure<Choice>): Promise<void> => {
+// `models` are the rows the plugin can be matched with; `onModel` hears another one chosen, after the dialog closed
+const open = async (synth: SoundMatch.Synth, models: ReadonlyArray<SoundMatch.Synth>, onMatch: Procedure<Choice>,
+                    onModel: Procedure<SoundMatch.Synth>): Promise<void> => {
     const inputs = await SoundMatch.bundleInputs(synth)
-    const kept: Kept = remembered.inputs.get(synth.clapId) ?? {files: new Map(), values: new Map()}
+    const kept: Kept = {
+        files: remembered.files.get(synth.clapId) ?? new Map(), values: remembered.values.get(synth.model) ?? new Map()
+    }
     const lifecycle = new Terminator()
     const value = <T, >(initial: T) => new DefaultObservableValue<T>(initial)
     const backend = value<SoundMatch.Backend>(remembered.backend)
@@ -173,7 +179,8 @@ const open = async (synth: SoundMatch.Synth, onMatch: Procedure<Choice>): Promis
         }
         // kept for the next dialog only once every file has been read and decoded
         const chosen = new Map(values.map(({input, model}) => [input.name, model.getValue()]))
-        remembered.inputs.set(synth.clapId, {files: new Map(files), values: chosen})
+        remembered.files.set(synth.clapId, new Map(files))
+        remembered.values.set(synth.model, chosen)
         remembered.seed = seed.getValue()
         remembered.backend = backend.getValue()
         remembered.threads = threads.getValue()
@@ -205,6 +212,11 @@ const open = async (synth: SoundMatch.Synth, onMatch: Procedure<Choice>): Promis
             .forEach(label => {label.title = "This browser offers no WebGPU adapter"})
         if (backend.getValue() === "webgpu") {backend.setValue("auto")}
     })
+    const model = lifecycle.own(value(synth))
+    const modelGroup: HTMLElement = (
+        <RadioGroup lifecycle={lifecycle} model={model} className="radio-group"
+                    elements={models.map(row => ({value: row, element: (<span>{row.modelName}</span>)}))}/>
+    )
     const submit = (close: () => void): void => {
         if (busy.getValue()) {return}
         busy.setValue(true)
@@ -227,6 +239,12 @@ const open = async (synth: SoundMatch.Synth, onMatch: Procedure<Choice>): Promis
                     }
                 ]}>
             <div className={className}>
+                {models.length < 2 ? null : (
+                    <fieldset>
+                        <legend>Model</legend>
+                        {row("Model", "Model", modelGroup)}
+                    </fieldset>
+                )}
                 <fieldset>
                     <legend>Sounds</legend>
                     {audioInputs.map(audioRow)}
@@ -254,6 +272,11 @@ const open = async (synth: SoundMatch.Synth, onMatch: Procedure<Choice>): Promis
         if (event.key === "Enter" && !onButton) {submit(() => dialog.close())}
     })
     dialog.addEventListener("close", () => lifecycle.terminate())
+    // another model has other inputs: this dialog closes and the caller opens that model's
+    lifecycle.own(model.subscribe(owner => {
+        dialog.close()
+        onModel(owner.getValue())
+    }))
     Surface.get().body.appendChild(dialog)
     dialog.showModal()
 }

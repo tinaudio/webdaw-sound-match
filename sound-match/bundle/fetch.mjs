@@ -2,22 +2,28 @@
 // The published model bundle, by the tag and manifest digest in bundle.pin: downloaded from this repository's
 // release with gh (GH_TOKEN in CI), every file checked against the manifest and smoke.json against the pin, kept
 // under its manifest digest.
-//   node fetch.mjs [--to <directory>]   prints the bundle's directory; --to also copies it there, replacing it
+//   node fetch.mjs [--pin <file>] [--to <directory>]   prints the bundle's directory; --to also copies it there,
+//                                                      replacing it; --pin names another model's pin (models/)
 // SOUND_MATCH_CACHE names the cache (default ~/.cache/sound-match).
+// A pin without a tag names a bundle that is published nowhere: `source` says what made it and its files are read
+// from $SOUND_MATCH_LOCAL_MODELS/<the pin file's name without .pin>, checked the same way; it has no smoke.json.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const pin = Object.fromEntries(
-  readFileSync(join(here, "bundle.pin"), "utf8").split("\n").filter((line) => /^\w+=/.test(line)).map((line) => line.split(/=(.*)/s).slice(0, 2)));
+export const readPin = (file) => ({ ...Object.fromEntries(
+  readFileSync(file, "utf8").split("\n").filter((line) => /^\w+=/.test(line)).map((line) => line.split(/=(.*)/s).slice(0, 2))), file });
+// the default model's
+export const pin = readPin(join(here, "bundle.pin"));
+const defaultPin = pin;
 const digest = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
 // throws unless the directory holds the pinned manifest and every file it names
-export function verify(directory) {
+export function verify(directory, pin = defaultPin) {
   const file = join(directory, "manifest.json");
   if (digest(file) !== pin.manifestSha256) throw new Error(`${file} is not the pinned manifest ${pin.manifestSha256}`);
   const manifest = JSON.parse(readFileSync(file, "utf8"));
@@ -26,17 +32,28 @@ export function verify(directory) {
     if (statSync(path).size !== entry.bytes || digest(path) !== entry.sha256) throw new Error(`${path} is not the file the manifest names`);
   }
   const smoke = join(directory, "smoke.json");
-  if (digest(smoke) !== pin.smokeSha256) throw new Error(`${smoke} is not the pinned record ${pin.smokeSha256}`);
+  if (pin.smokeSha256 && digest(smoke) !== pin.smokeSha256) throw new Error(`${smoke} is not the pinned record ${pin.smokeSha256}`);
   return manifest;
 }
 
-export function fetchBundle() {
-  if (!pin.tag || !pin.manifestSha256 || !pin.smokeSha256) throw new Error("bundle.pin names no release");
+// a bundle that is published nowhere, from the directory the exporter left it in
+function localBundle(pin) {
+  const root = process.env.SOUND_MATCH_LOCAL_MODELS;
+  if (!root) throw new Error(`${pin.file} names no release: SOUND_MATCH_LOCAL_MODELS must name the directory that holds ${basename(pin.file, ".pin")}/`);
+  const directory = join(root, basename(pin.file, ".pin"));
+  verify(directory, pin);
+  return directory;
+}
+
+export function fetchBundle(pin = defaultPin) {
+  if (!pin.manifestSha256) throw new Error(`${pin.file} names no manifest`);
+  if (!pin.tag) return localBundle(pin);
+  if (!pin.smokeSha256) throw new Error(`${pin.file} names no smoke record`);
   const cache = join(process.env.SOUND_MATCH_CACHE ?? join(homedir(), ".cache", "sound-match"), "bundle");
   const directory = join(cache, pin.manifestSha256);
   if (existsSync(directory)) {
     try {
-      verify(directory);
+      verify(directory, pin);
       return directory;
     } catch {
       // another release of the same manifest, or a damaged copy
@@ -54,7 +71,7 @@ export function fetchBundle() {
     if (digest(join(partial, "manifest.json")) !== pin.manifestSha256) throw new Error(`release ${pin.tag} does not hold the pinned manifest`);
     const manifest = JSON.parse(readFileSync(join(partial, "manifest.json"), "utf8"));
     download(...[...manifest.graphs, manifest.state].map((entry) => entry.file), "smoke.json");
-    verify(partial);
+    verify(partial, pin);
     renameSync(partial, directory);
   } finally {
     rmSync(partial, { recursive: true, force: true });
@@ -63,8 +80,9 @@ export function fetchBundle() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const directory = fetchBundle();
-  const to = process.argv[2] === "--to" ? process.argv[3] : undefined;
+  const option = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
+  const directory = fetchBundle(option("--pin") ? readPin(option("--pin")) : pin);
+  const to = option("--to");
   if (to) {
     rmSync(to, { recursive: true, force: true });
     cpSync(directory, to, { recursive: true });

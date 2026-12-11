@@ -2,19 +2,23 @@ import {Arrays, asInstanceOf, Errors, Exec, isDefined, isInstanceOf, isNotNull, 
 import {BoxEditing, EditingCheckpoint} from "@opendaw/lib-box"
 import {Files} from "@opendaw/lib-dom"
 import {WclapInstrumentBox} from "@opendaw/studio-boxes"
-import {InstrumentFactories, ProjectQueries, WclapInstrumentBoxAdapter} from "@opendaw/studio-adapters"
+import {InstrumentFactories, MetaData, ProjectQueries, WclapInstrumentBoxAdapter} from "@opendaw/studio-adapters"
 import {Project, WclapBundles, WclapStorage, Workers} from "@opendaw/studio-core"
 
 // Runs a v2 inference bundle against the plugin it names.
 // The worker runs the bundle's graphs and renders the events they return with the plugin on the track.
-// Nothing here names a synth, a plugin or a model input: the synths are the rows of public/sound-match/synths.json.
+// Nothing here names a synth, a plugin, a model or a model input: they are the rows of public/sound-match/synths.json.
 export namespace SoundMatch {
-    // One row of synths.json; `plugin` and `model` are paths beside it
+    // One row of synths.json, a plugin with one model; `plugin` and `model` are paths beside it
     export type Synth = {
-        // the device's label, its Load button and its menu entry
+        // the device's label, its Load button and its menu entry: rows of one name are one entry
         name: string
-        // clap_plugin_descriptor.id: a device that holds it is offered Sound Match
+        // clap_plugin_descriptor.id: a device that holds it is offered Sound Match with every row of this id
         clapId: string
+        // what a device and its project keep of the chosen model; unique among the rows of one clapId
+        modelId: string
+        // the model's caption in the selector
+        modelName: string
         // the digest file the plugin's build wrote beside its bundle
         plugin: string
         // the directory of the v2 bundle
@@ -216,9 +220,12 @@ export namespace SoundMatch {
         if (!Array.isArray(rows)) {return panic(`${Registry} is not a list`)}
         registry.synths = rows.map((row: unknown): Synth => ({
             name: field(row, "name", Registry), clapId: field(row, "clapId", Registry),
+            modelId: field(row, "modelId", Registry), modelName: field(row, "modelName", Registry),
             plugin: field(row, "plugin", Registry), model: field(row, "model", Registry),
             clip: clipOf(Reflect.get(Object(row), "clip")), controls: controlsOf(Reflect.get(Object(row), "controls"))
         }))
+        const keys = registry.synths.map(({clapId, modelId}) => `${clapId}/${modelId}`)
+        if (new Set(keys).size !== keys.length) {return panic(`${Registry} names a model twice for one plugin`)}
         return registry.synths
     }
 
@@ -235,9 +242,47 @@ export namespace SoundMatch {
     // The synths read so far: empty until `synths` has answered
     export const known = (): ReadonlyArray<Synth> => registry.synths
 
-    // The synth whose plugin a device holds, None before the registry is read and for any other plugin
-    export const synthOf = (clapId: string): Option<Synth> =>
-        Option.wrap(registry.synths.find(synth => synth.clapId === clapId))
+    // The models of a plugin, in the registry's order: the first is the one a device runs until another is chosen
+    export const modelsOf = (clapId: string): ReadonlyArray<Synth> => registry.synths.filter(synth => synth.clapId === clapId)
+
+    // One row per name: what a device can be loaded with. Rows that share a name are one entry with a model selector.
+    export const entries = (): ReadonlyArray<Synth> =>
+        registry.synths.filter((synth, index, rows) => rows.findIndex(row => row.name === synth.name) === index)
+
+    // The row of a plugin and a model id; a plugin's first row when the id is absent or no longer in the registry.
+    // None before the registry is read and for any other plugin.
+    export const synthOf = (clapId: string, modelId?: string): Option<Synth> => {
+        const models = modelsOf(clapId)
+        return Option.wrap(models.find(synth => synth.modelId === modelId) ?? models.at(0))
+    }
+
+    // the device's chosen model: a MetaDataBox on the device, saved with the project
+    const ChoiceOrigin = "tinaudio.sound-match.model.v1"
+    const chosenId = (device: WclapInstrumentBox): Optional<string> => {
+        const kept: unknown = MetaData.read(device, ChoiceOrigin)
+        const id: unknown = typeof kept === "object" && isNotNull(kept) ? Reflect.get(kept, "modelId") : undefined
+        return typeof id === "string" ? id : undefined
+    }
+
+    // The synth a device matches with: its plugin and the model chosen on it
+    export const synthFor = (device: WclapInstrumentBox): Option<Synth> => synthOf(device.clapId.getValue(), chosenId(device))
+
+    // Keeps the model on the device, inside the caller's transaction. A plugin's first model is kept as no choice,
+    // so a device that never chose follows the registry.
+    export const keep = (device: WclapInstrumentBox, synth: Synth): void => {
+        if (modelsOf(synth.clapId).at(0) === synth) {return MetaData.clear(device, ChoiceOrigin)}
+        MetaData.store(device, {modelId: synth.modelId}, ChoiceOrigin)
+    }
+
+    // Hears the device's choice change, an undo included
+    export const subscribeChoice = (device: WclapInstrumentBox, observer: Exec): Terminable =>
+        MetaData.catchupAndSubscribe(device, ChoiceOrigin, observer)
+
+    // The user's choice of a model for a device: one undo step
+    export const choose = (project: Project, device: WclapInstrumentBox, synth: Synth): void => {
+        if (synthFor(device).contains(synth)) {return}
+        project.editing.modify(() => keep(device, synth))
+    }
 
     // a file of the synth's bundle, as a path under Root
     const modelPath = ({model}: Synth, file: string): string => `${model.endsWith("/") ? model : `${model}/`}${file}`
@@ -297,7 +342,8 @@ export namespace SoundMatch {
 
     const manifest = async (synth: Synth): Promise<Manifest> => {
         const response = await fetch(`${Root}/${modelPath(synth, "manifest.json")}`, {cache: "no-store"})
-        if (!response.ok) {return panic(`HTTP ${response.status}: model manifest`)}
+        const page = (response.headers.get("content-type") ?? "").startsWith("text/html")
+        if (!response.ok || page) {return panic(`HTTP ${response.status}: the manifest of ${synth.modelName}`)}
         return response.json()
     }
 
@@ -312,9 +358,15 @@ export namespace SoundMatch {
             // unchecked here: the worker hashes every stored file before it uses it and drops a copy that differs
             await Workers.Opfs.write(path, new Uint8Array(await download(modelPath(synth, entry.file), entry.bytes, progress)))
         }
-        // one folder for every synth: a file is dropped when no synth's bundle names it
-        const others = await Promise.all(registry.synths.filter(other => other !== synth)
-            .map(other => manifest(other).then(filesOf, () => Arrays.empty<FileEntry>())))
+        // one folder for every model: a file is dropped when no row's bundle names it. A row whose manifest cannot
+        // be read may name any of them: nothing is dropped then.
+        const others = await Promise.all(registry.synths.filter(other => other.model !== synth.model)
+            .map(other => manifest(other).then(filesOf)))
+            .catch((reason: unknown) => {
+                console.warn(`[sound-match] Stored model files were not tidied (${explain(reason)})`)
+                return undefined
+            })
+        if (!isDefined(others)) {return}
         const current = new Set([...files, ...others.flat()].map(({sha256}) => sha256))
         for (const {name} of await Workers.Opfs.list(ModelFolder)) {
             if (!current.has(name)) {await Workers.Opfs.delete(`${ModelFolder}/${name}`)}
@@ -430,7 +482,7 @@ export namespace SoundMatch {
         return worker
     }
 
-    // `root` is the bundle's directory: the worker keeps every bundle it loaded, by that url
+    // `root` is the bundle's directory. The worker holds one bundle: loading another releases the one before
     const load = (root: string, progress: Procedure<Stage>, threads: number): { worker: Worker, manifest: Promise<Loaded> } => {
         // ORT sizes its thread pool once per worker
         if (isDefined(session.worker) && session.threads !== threads) {onWorkerDeath(session.worker, "thread count changed")}
@@ -441,6 +493,7 @@ export namespace SoundMatch {
         if (isDefined(known)) {return {worker, manifest: known}}
         const manifest = exchange(worker, {type: "load", threads, root}, [], progress,
             reply => reply.type === "ready" ? {manifest: reply.manifest, feeds: reply.feeds} : undefined)
+        session.manifests.clear()
         session.manifests.set(root, manifest)
         // a failed load can leave ORT's runtime half-built in the worker: the next match starts a new one
         manifest.catch(reason => onWorkerDeath(worker, String(reason)))
@@ -549,7 +602,7 @@ export namespace SoundMatch {
 
     const product = (dims: ReadonlyArray<number>): number => dims.reduce((total, dim) => total * dim, 1)
 
-    // how long the graphs ran, by backend and values: the only measure of a run, whose loop is inside the graph
+    // how long the graphs ran, by bundle, backend and values: the only measure of a run, whose loop is inside the graph
     const lastRuns = new Map<string, number>()
     const ClockMs = 100
 
@@ -626,7 +679,7 @@ export namespace SoundMatch {
             const values = JSON.stringify(feeds.filter(feed => feed.kind === "value").map(feed => given[feed.name]))
             const attempt = (backend: string): Promise<MatchRecord> => {
                 signal.throwIfAborted()
-                const clock = clocked(`${backend}/${values}`, progress)
+                const clock = clocked(`${root}/${backend}/${values}`, progress)
                 return exchange(worker, {type: "run", root, feeds: given, module, sampleRate, frames, backend},
                     [], clock.report, reply => reply.type === "complete" ? reply.record : undefined).finally(clock.stop)
             }
@@ -718,6 +771,7 @@ export namespace SoundMatch {
             device.clapId.setValue(synth.clapId)
             device.label.setValue(labelOf(project, name))
             device.pluginState.setValue(result.state)
+            keep(device, synth)
             // the note the model plays the patch with, where the transport plays it from the start
             const region = api.createNoteRegion({trackBox, position: 0, duration: pulses(result.frames), name: device.label.getValue()})
             const {notes} = result.events

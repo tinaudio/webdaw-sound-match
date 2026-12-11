@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The real-demo model bundle, made by the carve's own export code at the commit in sound-match/carve.pin and published
-# as a release of this repository. build, publish and check are local only: the carve is a private repository
-# (gh auth login). Needs git, gh, uv, shasum, node.
+# as a release of this repository. build, publish and check are local only: they clone the carve and install its
+# environment; publish also needs gh logged in with write access here. Needs git, gh, uv, shasum, node.
 #   bundle.sh build     check the carve out at the pinned commit and export the Euler bundle from the demo checkpoint
 #                       (carve_export, the one step that knows the carve's scripts); writes out/bundle and
 #                       out/PROVENANCE.md

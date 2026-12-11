@@ -10,11 +10,11 @@ The host follows the v2 bundle contract; `../packages/app/studio/public/sound-ma
 | Path | What it is |
 | --- | --- |
 | `surge-xt-webclap/` | Builds Surge XT 1.3.4 with its editor as the WCLAP bundle the feature loads |
-| `bundle/` | The published model bundle: `fetch.mjs` downloads and verifies the release `bundle.pin` names |
+| `bundle/` | The model bundles: `fetch.mjs` downloads and verifies the release a pin names. `bundle.pin` is the first model's; every other model of the registry has `models/<modelId>.pin`, and `models.mjs` holds the registry and the pins to each other |
 | `e2e/opendaw/` | The browser checks and their runner, `run.sh` |
 | `e2e/settings/` | The dialog's settings, the studio against Python on the same feeds: `run.sh` |
 | `../packages/app/studio/src/service/SoundMatch.ts` | The service: the synth registry, the start project, the plugin and model downloads, run a match, apply it |
-| `../packages/app/studio/public/sound-match/synths.json` | The registry: the one place a synth is named. Surge XT 1.3.4 is its only row |
+| `../packages/app/studio/public/sound-match/synths.json` | The registry: the one place a synth or a model is named. One row for each model of Surge XT 1.3.4 |
 | `../packages/app/studio/src/ui/devices/audio-effects/SoundMatchDialog.tsx` | The options dialog, generated from the bundle's inputs |
 | `../packages/app/studio/src/ui/devices/audio-effects/WclapDeviceEditor.tsx` | Upstream's device editor, with the Sound Match menu and the one-click load |
 | `../packages/app/studio/src/sound-match/` | The inference worker's entry and its render stage: the plugin hosted by openDAW's `WclapBridges` inside the worker; the unit tests of both (`host.unit.test.mjs`, `BridgeRender.test.ts`) |
@@ -44,6 +44,12 @@ The device's **Sound Match** menu, for a bundle that declares two audio inputs:
   names each file's role, and **Match again** swaps them. The entry is made from the manifest's `inputs` and is
   absent for a bundle with one audio input.
 - **Match with options...**: every input of the bundle.
+- **Model: ...**, when the registry names more than one model for the plugin: the model every entry above runs. The
+  options dialog has the same selector. The choice is kept on the device and saved with the project; a device that
+  never chose runs the plugin's first row. A matched device keeps the model that made it.
+
+To offer the models as separate devices instead, give a row a `name` of its own in `synths.json`: each name gets its
+own Load button and Load Plugin entry, and a device loaded from it runs that row's model.
 
 ## Run
 
@@ -62,7 +68,7 @@ Nothing the studio or its checks load is copied in by hand.
 
 | Artifact | Command | Pinned by |
 | --- | --- | --- |
-| Model bundle | `sound-match/bundle.sh` | `bundle/bundle.pin`: a release of this repository and the SHA-256 of its manifest. `bundle.sh --build` exports one instead, with the exporter at the commit `carve.pin` names, from a checkpoint and statistics `bundle/bundle.sh` pins by SHA-256. `PROVENANCE.json` beside the bundle records which and the manifest's SHA-256 |
+| Model bundles | `sound-match/bundle.sh` | One pin per model. `bundle/bundle.pin` (the first row's): a release of this repository and the SHA-256 of its manifest. `bundle/models/<modelId>.pin`: the same, and what the bundle was made from. `bundle/publish-model.sh <modelId> <directory>` releases a bundle another repository exported and writes the tag into its pin; a pin without a tag reads its files from `$SOUND_MATCH_LOCAL_MODELS/<modelId>` and checks them against the manifest's SHA-256. For the first: `bundle.sh --build` exports one instead, with the exporter at the commit `carve.pin` names, from a checkpoint and statistics `bundle/bundle.sh` pins by SHA-256. `PROVENANCE.json` beside the bundle records which and the manifest's SHA-256 |
 | Plugin bundle | `sound-match/plugin.sh` | `plugin.pin`, the SHA-256 of one build by `surge-xt-webclap/build.sh` |
 | Fixture sounds | `e2e/opendaw/FIXTURES.md` | SHA-256 per file |
 
