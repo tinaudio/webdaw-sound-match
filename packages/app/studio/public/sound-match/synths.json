@@ -10,7 +10,7 @@
     "controls": {
       "steps": {"label": "Steps", "control": "int", "min": 1, "max": 20000},
       "content_cfg": {"label": "Content guidance", "control": "float", "min": 0, "max": 200},
-      "sketch_cfg": {"label": "Sketch guidance", "control": "float", "min": 0, "max": 200},
+      "sketch_cfg": {"label": "Steering strength", "control": "float", "min": 0, "max": 200, "advised": 10},
       "use_content": {"label": "Use the content sound", "control": "toggle"},
       "use_sketch": {"label": "Use the sketch sound", "control": "toggle"},
       "keep_loudness": {"label": "Sketch: keep loudness", "control": "toggle"},
@@ -36,7 +36,7 @@
     "controls": {
       "steps": {"label": "Steps", "control": "int", "min": 1, "max": 20000},
       "content_cfg": {"label": "Content guidance", "control": "float", "min": 0, "max": 200},
-      "sketch_cfg": {"label": "Sketch guidance", "control": "float", "min": 0, "max": 200},
+      "sketch_cfg": {"label": "Steering strength", "control": "float", "min": 0, "max": 200, "advised": 10},
       "use_content": {"label": "Use the content sound", "control": "toggle"},
       "use_sketch": {"label": "Use the sketch sound", "control": "toggle"},
       "keep_loudness": {"label": "Sketch: keep loudness", "control": "toggle"},
@@ -62,7 +62,7 @@
     "controls": {
       "steps": {"label": "Steps", "control": "int", "min": 1, "max": 20000},
       "content_cfg": {"label": "Content guidance", "control": "float", "min": 0, "max": 200},
-      "sketch_cfg": {"label": "Sketch guidance", "control": "float", "min": 0, "max": 200},
+      "sketch_cfg": {"label": "Steering strength", "control": "float", "min": 0, "max": 200, "advised": 10},
       "use_content": {"label": "Use the content sound", "control": "toggle"},
       "use_sketch": {"label": "Use the sketch sound", "control": "toggle"},
       "keep_loudness": {"label": "Sketch: keep loudness", "control": "toggle"},

@@ -430,12 +430,46 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
                 .setTriggerProcedure(() => audition(({reference}) => reference))
         ]
     })
+    const hear = (file: File): void => {
+        service.audioContext.resume().then(() => SoundMatch.hear(service.audioContext, file))
+            .catch((reason: unknown) => warn(`Could not play ${file.name}: ${SoundMatch.explain(reason)}`))
+    }
+    const fetchBundled = (sounds: ReadonlyArray<SoundMatch.BundledSound>): Promise<ReadonlyArray<File>> =>
+        Promise.all(sounds.map(sound => SoundMatch.bundledSound(sound)))
+    const matchBundled = (sounds: ReadonlyArray<SoundMatch.BundledSound>): void => {
+        fetchBundled(sounds).then(files => Roles.assign(quickInputs(), files).match({none: () => Promise.resolve(), some: matchAssignment}),
+            (reason: unknown) => warn(`Sound Match failed: ${SoundMatch.explain(reason)}`))
+    }
+    // one menu level per audio input, in the bundle's order: the last level's entry runs the match
+    const bundledLevel = (picked: ReadonlyArray<SoundMatch.BundledSound>): ReadonlyArray<MenuItem> => {
+        const audio = Roles.audioOf(quickInputs())
+        const {name} = audio[picked.length]
+        return SoundMatch.soundsFor(name).map((sound, index, listed) => {
+            const chosen = [...picked, sound]
+            const item = MenuItem.default({
+                label: audio.length === 1 ? sound.name : `${Roles.captionOf(name)}: ${sound.name}`,
+                separatorBefore: index > 0 && sound.suits !== listed[index - 1].suits
+            })
+            return chosen.length === audio.length ? item.setTriggerProcedure(() => matchBundled(chosen))
+                : item.setRuntimeChildrenProcedure(sub => sub.addMenuItem(...bundledLevel(chosen)))
+        })
+    }
+    // the sounds of the site, for a visitor without a file: matched from the menu, or heard first
+    const bundledItems = (): ReadonlyArray<MenuItem> => Roles.bundledLabel(quickInputs()).match({
+        none: () => [],
+        some: label => SoundMatch.soundsFor("").length === 0 ? [] : [
+            MenuItem.default({label, separatorBefore: true}).setRuntimeChildrenProcedure(sub => sub.addMenuItem(...bundledLevel([]))),
+            MenuItem.default({label: "Listen to a bundled sound"}).setRuntimeChildrenProcedure(sub => sub.addMenuItem(
+                ...SoundMatch.soundsFor("").map(sound => MenuItem.default({label: sound.name})
+                    .setTriggerProcedure(() => {fetchBundled([sound]).then(([file]) => hear(file), (reason: unknown) => warn(SoundMatch.explain(reason)))}))))
+        ]
+    })
     const chooseModel = (synth: SoundMatch.Synth): void => {
         if (!(adapter instanceof WclapInstrumentBoxAdapter)) {return}
         SoundMatch.choose(project, adapter.box, synth)
     }
     const openOptions = (): void => heldSynth().ifSome(synth =>
-        SoundMatchDialog.open(synth, SoundMatch.modelsOf(synth.clapId),
+        SoundMatchDialog.open(synth, SoundMatch.modelsOf(synth.clapId), hear,
             ({settings, sourceName, note, from}) => {runSoundMatch(settings, sourceName, note, from)},
             other => {
                 chooseModel(other)
@@ -460,6 +494,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         MenuItem.default({label: "Match an audio file...", separatorBefore: SoundMatch.auditionOf(uuidString).nonEmpty()})
             .setTriggerProcedure(() => {soundMatch()}),
         ...roleItems(),
+        ...bundledItems(),
         MenuItem.default({label: "Match with options...", separatorBefore: true}).setTriggerProcedure(openOptions),
         ...modelItems()
     ))
@@ -491,6 +526,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         soundMatchGroup.classList.toggle("hidden", adapter.type !== "instrument" || SoundMatch.synthOf(clapId).isEmpty())
         loadSoundMatchGroup.classList.toggle("hidden", adapter.type !== "instrument" || clapId.length > 0)
     }
+    SoundMatch.bundledSounds().catch((reason: unknown) => console.warn(`[sound-match] no bundled sounds: ${SoundMatch.explain(reason)}`))
     // a plugin that is not built has no digest and so no size: its Load click reports that
     SoundMatch.synths()
         .then(() => Promise.all(SoundMatch.entries().map(async synth =>

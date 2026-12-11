@@ -6,6 +6,7 @@ holds no model constant.
 | Path | What it is | Licence |
 | --- | --- | --- |
 | `synths.json` | The synths Sound Match is offered for, one row for each model of each plugin: `name`, `clapId`, `plugin` (the digest file beside the plugin bundle), `modelId` (what a device keeps of the chosen model), `modelName` (its caption), `model` (the bundle's directory), `clip` (the sample rate and length a prediction is rendered to), `controls` (caption, control and range of the bundle's value inputs, by input name). The one place a synth or a model is named. Rows of one `name` are one device entry whose Sound Match menu and options dialog choose among the rows of its `clapId`; the first is what a device runs until another is chosen. A row with a `name` of its own is a device entry of its own | this repository's |
+| `sounds.json`, `sounds/` | The sounds a visitor can match without a file of their own, one row each: `name`, `file`, `suits` (the audio input it is listed first for), `sha256`, `bytes`, `made`. Synthesised by `sound-match/sounds/make.py` | this repository's |
 | `host.mjs` | The contract as pure functions: manifest, input and event checks, the frame rule, each with its error code | this repository's |
 | `host/worker.mjs` | The run: fetch and verify the bundle, run its graphs in order, check the events, render | this repository's |
 | `host/audio.mjs`, `noise.mjs` | Decode a sound to an input's rate and length; seeded normal noise | GPL-3.0 (synth-setter) |

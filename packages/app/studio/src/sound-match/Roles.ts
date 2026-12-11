@@ -25,6 +25,14 @@ export namespace Roles {
         return Option.wrap(`Match ${Counts[audio.length] ?? audio.length} files: ${captions}...`)
     }
 
+    // The menu entry that matches bundled sounds, one per audio input, chosen in the inputs' order; none for a bundle that hears no sound
+    export const bundledLabel = (inputs: ReadonlyArray<Input>): Option<string> => {
+        const audio = audioOf(inputs)
+        if (audio.length === 0) {return Option.None}
+        return Option.wrap(audio.length === 1 ? "Match a bundled sound"
+            : `Match bundled sounds: ${audio.map(({name}) => captionOf(name)).join(", then ")}`)
+    }
+
     // Files to audio inputs, both in their own order; none unless there is exactly one file per audio input
     export const assign = <FILE extends { name: string }>(inputs: ReadonlyArray<Input>,
                                                          files: ReadonlyArray<FILE>): Option<Assignment<FILE>> => {

@@ -275,12 +275,15 @@ export const newPage = async (context, { gpu = Backend === 'webgpu', realPicker 
     // tap whatever reaches the speakers
     const connect = AudioNode.prototype.connect;
     AudioNode.prototype.connect = function (target, ...rest) {
-      if (target instanceof AudioDestinationNode && !window.__tap) {
-        const tap = window.__tap = target.context.createAnalyser();
-        tap.fftSize = 8192;
-        tap.smoothingTimeConstant = 0;
-        connect.call(this, tap);
-        window.__audioContext = target.context;
+      if (target instanceof AudioDestinationNode) {
+        if (!window.__tap) {
+          const tap = window.__tap = target.context.createAnalyser();
+          tap.fftSize = 8192;
+          tap.smoothingTimeConstant = 0;
+          window.__audioContext = target.context;
+        }
+        // every node that plays to that output, an audition's source included
+        if (target.context === window.__tap.context) connect.call(this, window.__tap);
       }
       return connect.call(this, target, ...rest);
     };

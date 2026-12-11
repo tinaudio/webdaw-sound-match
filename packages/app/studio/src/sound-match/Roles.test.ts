@@ -40,3 +40,13 @@ describe("files to roles", () => {
         expect(Roles.describe(Roles.rotate(assignment))).toBe("timbre from b.wav, contour from a.wav")
     })
 })
+
+describe("the entry that matches bundled sounds", () => {
+    it("asks for one sound per audio input, by role, in the bundle's order", () => {
+        expect(Roles.bundledLabel(sketchBundle).unwrap("label")).toBe("Match bundled sounds: timbre, then contour")
+    })
+    it("asks for one sound when the bundle hears one, and is absent when it hears none", () => {
+        expect(Roles.bundledLabel([audio("content")]).unwrap("label")).toBe("Match a bundled sound")
+        expect(Roles.bundledLabel([{name: "noise", kind: "noise"}]).isEmpty()).toBe(true)
+    })
+})

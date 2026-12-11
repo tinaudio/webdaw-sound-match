@@ -30,6 +30,7 @@ check() { # check <name> <command...>
 }
 check "host rules unit tests: every rule of contract Part I that needs no runtime, against a made-up bundle" node --test "$here/../../../packages/app/studio/src/sound-match/host.unit.test.mjs"
 check "reed unit tests: the made-up second synth's committed bundle against the contract and its digests" node --test "$here/../../reed/reed.test.mjs"
+check "bundled sounds: the files against their registry" node --test "$here/../../sounds/sounds.test.mjs"
 # skipped without the plugin module (SURGE_MODULE or the editor bundle) or SURGE_BASE_PRESET: listed at the end as not tested
 render_log="$(mktemp)"
 check "render stage: the plugin under openDAW's bridge" bash -c 'cd "$1" && npx vitest run --config vitest.config.ts src/sound-match/BridgeRender.test.ts 2>&1 | tee "$2"; exit "${PIPESTATUS[0]}"' _ "$here/../../../packages/app/studio" "$render_log"
@@ -48,6 +49,7 @@ if [ "$what" != unit ]; then
   check "cancel: the worker is ended, nothing is created, the next match runs" node "$here/cancel.mjs"
   check "worker death: a failure notice, nothing created, the next match runs" node "$here/worker-death.mjs"
   check "roles: the two-file entry equals the dialog's match of the same files, names the roles, swaps them; the dialog's Clear" node "$here/roles.mjs"
+  check "bundled sounds: listened to, and a timbre and a contour matched from the menu and from the dialog without a file; an upload beside one" node "$here/sounds.mjs"
   check "model choice: the chosen model runs, its files are fetched and the other's stay, both quick entries and a reloaded project follow it" node "$here/choice.mjs"
   # the browser's own file chooser needs a display of its own: a virtual X server and a window manager
   if command -v xvfb-run > /dev/null && command -v openbox > /dev/null && command -v xwininfo > /dev/null; then

@@ -29,7 +29,10 @@ export namespace SoundMatch {
         controls: Readonly<Record<string, Presentation>>
     }
     export type Clip = { sampleRate: number, frames: number }
-    export type Presentation = { label: string, control: "toggle" | "int" | "float", min?: number, max?: number }
+    // `advised` is the largest value the dialog names as its range; up to `max` is still taken
+    export type Presentation = { label: string, control: "toggle" | "int" | "float", min?: number, max?: number, advised?: number }
+    // One row of sounds.json: a sound of the site, fetched when it is chosen. `suits` is the audio input it is listed first for
+    export type BundledSound = { name: string, file: string, suits: string, sha256: string }
 
     // the bundle's output as the worker checked it: two lists of CLAP events, times in frames of the render
     export type ParameterEvent = { param_id: number, value: number, time: number }
@@ -206,7 +209,7 @@ export namespace SoundMatch {
             return typeof value === "number" ? value : undefined
         }
         return {
-            label: field(source, "label", Registry), min: bound("min"), max: bound("max"),
+            label: field(source, "label", Registry), min: bound("min"), max: bound("max"), advised: bound("advised"),
             control: Controls.find(control => control === named) ?? panic(`${Registry} has an unknown control ${named}`)
         }
     }
@@ -237,6 +240,51 @@ export namespace SoundMatch {
             loading.catch(() => {registry.loading = undefined})
         }
         return registry.loading
+    }
+
+    const SoundRegistry = "sounds.json"
+    const bundled: { loading?: Promise<ReadonlyArray<BundledSound>>, sounds: ReadonlyArray<BundledSound>, files: Map<string, Promise<File>> } =
+        {sounds: Arrays.empty(), files: new Map()}
+    const readSounds = async (): Promise<ReadonlyArray<BundledSound>> => {
+        const response = await fetch(`${Root}/${SoundRegistry}`)
+        if (!response.ok) {return panic(`HTTP ${response.status}: ${SoundRegistry}`)}
+        const rows: unknown = await response.json()
+        if (!Array.isArray(rows)) {return panic(`${SoundRegistry} is not a list`)}
+        bundled.sounds = rows.map((row: unknown): BundledSound => ({
+            name: field(row, "name", SoundRegistry), file: field(row, "file", SoundRegistry),
+            suits: field(row, "suits", SoundRegistry), sha256: field(row, "sha256", SoundRegistry)
+        }))
+        return bundled.sounds
+    }
+
+    // The sounds this studio offers without a file of the user's, read once; a failed read is tried again by the next call
+    export const bundledSounds = (): Promise<ReadonlyArray<BundledSound>> => {
+        if (!isDefined(bundled.loading)) {
+            const loading = readSounds()
+            bundled.loading = loading
+            loading.catch(() => {bundled.loading = undefined})
+        }
+        return bundled.loading
+    }
+
+    // The bundled sounds as an audio input lists them: the ones that suit it first. Empty until `bundledSounds` has answered
+    export const soundsFor = (input: string): ReadonlyArray<BundledSound> =>
+        [...bundled.sounds.filter(sound => sound.suits === input), ...bundled.sounds.filter(sound => sound.suits !== input)]
+
+    const fetchSound = async ({name, file, sha256}: BundledSound): Promise<File> => {
+        const bytes = await fetchBytes(file)
+        if (hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))) !== sha256) {return panic(`${file} does not match its digest`)}
+        return new File([bytes], name, {type: "audio/wav"})
+    }
+
+    // A bundled sound as the file a chooser would have given, fetched on its first use and held to the registry's digest
+    export const bundledSound = (sound: BundledSound): Promise<File> => {
+        const known = bundled.files.get(sound.file)
+        if (isDefined(known)) {return known}
+        const loading = fetchSound(sound)
+        bundled.files.set(sound.file, loading)
+        loading.catch(() => {bundled.files.delete(sound.file)})
+        return loading
     }
 
     // The synths read so far: empty until `synths` has answered
@@ -729,6 +777,15 @@ export namespace SoundMatch {
     export const auditionOf = (uuid: string): Option<Audition> => Option.wrap(auditions.get(uuid))
 
     // One clip at a time, straight to the output: the mixer and the transport are not involved
+    export const stop = (): void => playing.source?.stop()
+
+    // A sound before it is matched, as the browser decodes it
+    export const hear = async (context: AudioContext, file: File): Promise<void> => {
+        const {bytes} = await readSound(file)
+        const decoded = await context.decodeAudioData(bytes.slice(0))
+        play(context, Array.from({length: decoded.numberOfChannels}, (_, index) => decoded.getChannelData(index)), decoded.sampleRate)
+    }
+
     export const play = (context: AudioContext, channels: ReadonlyArray<Float32Array>, sampleRate: number): void => {
         playing.source?.stop()
         const buffer = context.createBuffer(channels.length, channels[0].length, sampleRate)

@@ -61,10 +61,12 @@ const remembered = {
 }
 const ThreadsGuard = {guard: (count: number): number => clamp(Math.round(count), 1, SoundMatch.MaxThreads)}
 
-// `models` are the rows the plugin can be matched with; `onModel` hears another one chosen, after the dialog closed
-const open = async (synth: SoundMatch.Synth, models: ReadonlyArray<SoundMatch.Synth>, onMatch: Procedure<Choice>,
-                    onModel: Procedure<SoundMatch.Synth>): Promise<void> => {
+// `models` are the rows the plugin can be matched with; `onModel` hears another one chosen, after the dialog closed;
+// `hear` plays a sound before it is matched
+const open = async (synth: SoundMatch.Synth, models: ReadonlyArray<SoundMatch.Synth>, hear: Procedure<File>,
+                    onMatch: Procedure<Choice>, onModel: Procedure<SoundMatch.Synth>): Promise<void> => {
     const inputs = await SoundMatch.bundleInputs(synth)
+    await SoundMatch.bundledSounds().catch((reason: unknown) => console.warn(`[sound-match] no bundled sounds: ${SoundMatch.explain(reason)}`))
     const kept: Kept = {
         files: remembered.files.get(synth.clapId) ?? new Map(), values: remembered.values.get(synth.model) ?? new Map()
     }
@@ -92,8 +94,12 @@ const open = async (synth: SoundMatch.Synth, models: ReadonlyArray<SoundMatch.Sy
     const row = (name: string, label: string, ...children: Array<HTMLElement>) => (
         <div className="row" data-input={name}><label title={name}>{label}</label>{children}</div>
     )
-    const range = ({min, max}: Presentation): HTMLElement =>
-        (<span className="range">{isDefined(min) && isDefined(max) ? `${min} to ${max}` : ""}</span>)
+    // a row with an advised top names that as its range and says what lies above it
+    const range = ({min, max, advised}: Presentation): HTMLElement => {
+        const element: HTMLElement = (<span className="range">{isDefined(min) && isDefined(max) ? `${min} to ${advised ?? max}` : ""}</span>)
+        if (isDefined(advised)) {element.title = `Up to ${max} is taken; above ${advised} a match can come out silent`}
+        return element
+    }
     const control = (shown: Presentation, model: DefaultObservableValue<number>): Array<HTMLElement> => {
         if (shown.control !== "toggle") {return [number(model), range(shown)]}
         // the graph takes the switch as 0 or 1
@@ -139,9 +145,38 @@ const open = async (synth: SoundMatch.Synth, models: ReadonlyArray<SoundMatch.Sy
             if (chosen.length > 0) {take(chosen[0])}
         }
         const caption = Roles.captionOf(name)
+        // the row's sound, or the first row's when it has none of its own
+        const play = (): void => {
+            const file = files.get(name) ?? (isDefined(first) ? files.get(first.name) : undefined)
+            if (!isDefined(file)) {
+                error.textContent = "Choose a sound to play."
+                return
+            }
+            hear(file)
+        }
+        const pick = (sound: SoundMatch.BundledSound): void => {
+            error.textContent = ""
+            SoundMatch.bundledSound(sound).then(take, (reason: unknown) => {error.textContent = SoundMatch.explain(reason)})
+        }
+        // the site's own sounds, the ones that suit this role first: one click each, fetched on that click
+        const offered = SoundMatch.soundsFor(name)
+        const bundled: HTMLElement = (
+            <div className="sounds" data-sounds={name}>
+                <span className="lead">or bundled:</span>
+                {offered.map(sound => (
+                    <Button lifecycle={lifecycle} onClick={() => pick(sound)}
+                            className={sound.suits === name ? "suited" : "other"}
+                            appearance={{color: Colors.gray, tooltip: `Use the bundled sound ${sound.name} as the ${caption}`}}>
+                        <span>{sound.name}</span>
+                    </Button>
+                ))}
+            </div>
+        )
         const element: HTMLElement = row(name, `${caption.charAt(0).toUpperCase()}${caption.slice(1)} from`,
             <Button lifecycle={lifecycle} onClick={choose} appearance={{color: Colors.gray}}><span>Choose…</span></Button>,
-            label, clearButton, note)
+            <Button lifecycle={lifecycle} onClick={play} className="play"
+                    appearance={{color: Colors.gray, tooltip: "Hear this sound"}}><span>Play</span></Button>,
+            label, clearButton, note, ...(offered.length > 0 ? [bundled] : []))
         element.title = Roles.hintOf(name)
         const dragged = (event: DragEvent): boolean => event.dataTransfer?.types.includes("Files") === true
         element.ondragover = event => {
@@ -271,7 +306,10 @@ const open = async (synth: SoundMatch.Synth, models: ReadonlyArray<SoundMatch.Sy
         const onButton = event.target instanceof Element && event.target.closest("footer, [data-class='button']") !== null
         if (event.key === "Enter" && !onButton) {submit(() => dialog.close())}
     })
-    dialog.addEventListener("close", () => lifecycle.terminate())
+    dialog.addEventListener("close", () => {
+        SoundMatch.stop()
+        lifecycle.terminate()
+    })
     // another model has other inputs: this dialog closes and the caller opens that model's
     lifecycle.own(model.subscribe(owner => {
         dialog.close()

@@ -44,6 +44,35 @@ The device's **Sound Match** menu, for a bundle that declares two audio inputs:
   names each file's role, and **Match again** swaps them. The entry is made from the manifest's `inputs` and is
   absent for a bundle with one audio input.
 - **Match with options...**: every input of the bundle.
+- **Match bundled sounds: timbre, then contour**: no file needed. The first submenu picks the sound heard as the timbre,
+  the second the sound whose contour is followed, each listing the sounds that suit the role first; the last click
+  runs the match. **Listen to a bundled sound** plays one. The options dialog offers the same sounds under each audio
+  row, beside **Choose…**, and its **Play** button plays the row's sound, bundled or the user's own. A bundled sound
+  is fetched when it is first chosen.
+- **Steering strength** in the options dialog is the bundle's `sketch_cfg`: the classifier-free guidance weight of the
+  contour. The row names 0 to 10 as its range (`advised` in `synths.json`); up to 200 is still taken, and a match
+  can come out silent well above 10, sooner at few steps.
+
+## Sounds
+
+Eight sounds come with the site, in `../packages/app/studio/public/sound-match/sounds/`, listed in `sounds.json`
+beside them: `name`, `file`, `suits` (the audio input a sound is listed first for), `sha256`, `bytes` and `made`.
+Each is three seconds, mono, 16 bit, 44.1 kHz, 265 kB. All are synthesised by `sounds/make.py` as sums of sine
+partials from the numbers in that file; no recording, sample or preset of anyone else's is read, so they are this
+repository's own work under its licence.
+
+| Sound | Listed first as | How it is made |
+| --- | --- | --- |
+| Bright saw | timbre | A sustained sawtooth on A3, with a quieter second voice 8 cents above it |
+| Soft pad | timbre | A dark tone on C4 that fades in over a second and out again: twelve partials falling as 1/k^2 |
+| Pluck | timbre | A plucked string on G3: every partial starts at once and the higher ones die sooner |
+| Bell | timbre | A bell on A4: five partials that are not whole multiples, each with its own decay |
+| Rising line | contour | One note that glides up two octaves, A2 to A4, at a steady loudness |
+| Swell | contour | One held note on A3 that swells from nothing to full and back, brightening as it grows |
+| Rhythm | contour | Short notes on E4 in a long-short-short pattern, hollow in tone (odd partials) |
+| Voice | contour | A sung-like tone: a pulse train on about D3 with vibrato, shaped by three vowel resonances that move from "ah" to "oo" |
+
+The check fixture `e2e/opendaw/reference.wav` is not one of them: how it was recorded is not written down.
 - **Model: ...**, when the registry names more than one model for the plugin: the model every entry above runs. The
   options dialog has the same selector. The choice is kept on the device and saved with the project; a device that
   never chose runs the plugin's first row. A matched device keeps the model that made it.
@@ -71,6 +100,7 @@ Nothing the studio or its checks load is copied in by hand.
 | Model bundles | `sound-match/bundle.sh` | One pin per model. `bundle/bundle.pin` (the first row's): a release of this repository and the SHA-256 of its manifest. `bundle/models/<modelId>.pin`: the same, and what the bundle was made from. `bundle/publish-model.sh <modelId> <directory>` releases a bundle another repository exported and writes the tag into its pin; a pin without a tag reads its files from `$SOUND_MATCH_LOCAL_MODELS/<modelId>` and checks them against the manifest's SHA-256. For the first: `bundle.sh --build` exports one instead, with the exporter at the commit `carve.pin` names, from a checkpoint and statistics `bundle/bundle.sh` pins by SHA-256. `PROVENANCE.json` beside the bundle records which and the manifest's SHA-256 |
 | Plugin bundle | `sound-match/plugin.sh` | `plugin.pin`, the SHA-256 of one build by `surge-xt-webclap/build.sh` |
 | Fixture sounds | `e2e/opendaw/FIXTURES.md` | SHA-256 per file |
+| Bundled sounds | `uv run --no-project --python 3.12 --with numpy==2.2.6 python sound-match/sounds/make.py` | `sounds.json`: SHA-256 and length per file; `make.py --check` holds the files to what it writes |
 
 A new plugin build is compared with the one it replaces before `plugin.pin` moves: the plugin's id and version, its
 parameter list, its saved state, and the clips both render (bounds in the two files).

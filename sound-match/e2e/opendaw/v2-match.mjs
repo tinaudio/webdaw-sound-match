@@ -43,7 +43,7 @@ const match = async (target, files, label) => {
   const rows = await target.locator('dialog [data-input]').evaluateAll((elements) => elements.map((element) => element.dataset.input));
   const declared = manifest.inputs.filter(({ kind }) => kind !== 'noise').map(({ name }) => name);
   check(`${label}: the dialog has one row per audio and value input the bundle declares, captioned by name`,
-    declared.every((name) => rows.includes(name)) && rows.filter((name) => !['Seed', 'Backend', 'WASM threads'].includes(name)).length === declared.length,
+    declared.every((name) => rows.includes(name)) && rows.filter((name) => !['Model', 'Seed', 'Backend', 'WASM threads'].includes(name)).length === declared.length,
     rows.join(' '));
   for (const [name, value] of settings) {
     const field = target.locator(`dialog [data-input="${name}"] [contenteditable]`);
