@@ -45,3 +45,14 @@ test('the committed declaration makes rows for the committed synth row', async (
     ...Object.entries(synth.controls).filter(([name]) => name !== 'keep_mel').map(([name, { control }]) => ({ name, kind: 'value', default: control === 'toggle' ? 1 : 0.5 }))];
   assert.ok(rows({ inputs }, synth.controls).length > declaration.combinations.rows.length);
 });
+
+test('the guidance sweep: one row per sound and value, one value raised, the Steps row left alone', async () => {
+  const { guidanceRows } = await import('./matrix.mjs');
+  const bundle = { inputs: [{ name: 'a', kind: 'audio' }, { name: 'b', kind: 'audio' }, { name: 'steps', kind: 'value', default: 200 }, { name: 'pull', kind: 'value', default: 2 }] };
+  const declared = { sounds: { first: 'one.wav', second: 'two.wav' }, guidance: { sounds: ['first', 'second'], values: { pull: [2, 20.5] } } };
+  const made = guidanceRows(bundle, declared);
+  assert.deepEqual(made.map(({ name }) => name), ['guidance-first-pull-2', 'guidance-first-pull-20p5', 'guidance-second-pull-2', 'guidance-second-pull-20p5']);
+  assert.deepEqual(made[3], { name: 'guidance-second-pull-20p5', origin: 'guidance sweep', values: { pull: 20.5 }, sounds: { a: 'second' }, backend: 'webgpu', sweep: { sound: 'second', input: 'pull', value: 20.5 } });
+  assert.deepEqual(guidanceRows(bundle, declared, { steps: 5, sounds: ['second'] }).map(({ name, values }) => [name, values]), [['guidance-second-pull-2', { pull: 2, steps: 5 }], ['guidance-second-pull-20p5', { pull: 20.5, steps: 5 }]]);
+  assert.throws(() => guidanceRows(bundle, { ...declared, guidance: { sounds: ['first'], values: { absent: [1] } } }), /declares no value input absent/);
+});

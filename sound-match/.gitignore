@@ -9,5 +9,6 @@
 __pycache__/
 /e2e/headless/out/
 /e2e/settings/out/
+/e2e/settings/out-guidance/
 /deploy/out/
 /reed/.build/

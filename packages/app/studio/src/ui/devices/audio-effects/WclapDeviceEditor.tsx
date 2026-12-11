@@ -50,6 +50,7 @@ import {WclapNames} from "@/service/WclapNames"
 import {SoundMatch} from "@/service/SoundMatch"
 import {SoundMatchDialog} from "@/ui/devices/audio-effects/SoundMatchDialog"
 import {Roles} from "@/sound-match/Roles"
+import {Verdict} from "@/sound-match/Verdict"
 import {WclapCatalog, WclapIndexFolder} from "@/opendaw-api"
 import {ParameterTree, WclapParameterTree} from "@/ui/devices/audio-effects/WclapParameterTree"
 import {populateSidechainMenu} from "@/ui/devices/SidechainButton"
@@ -317,7 +318,16 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
             RuntimeNotifier.notify({message: `Sound Match failed: ${SoundMatch.explain(result.error)}`, icon: "Warning"})
             return
         }
-        const {match: {events, backend, seconds}, applied: {device}} = result.value
+        const {match: {events, backend, seconds, sampleRate, frames, audition}, applied: {device}} = result.value
+        const heard = Verdict.problem(Verdict.spans(events.notes, sampleRate, frames), Verdict.peakOf(audition.match))
+        if (heard.nonEmpty()) {
+            RuntimeNotifier.notify({
+                message: `${heard.unwrap("heard")}. Its device, ${device.label.getValue()}, is on a new track ${from}; `
+                    + "undo removes it. Other settings may give a sound." + (note.length > 0 ? ` Note: ${note}.` : ""),
+                icon: "Warning"
+            })
+            return
+        }
         const keys = events.notes.filter(note => note.type === SoundMatch.NoteOn).map(note => note.key).join(", ")
         RuntimeNotifier.notify({
             message: `Created ${device.label.getValue()} on a new track ${from}: ${events.parameters.length} parameters, `

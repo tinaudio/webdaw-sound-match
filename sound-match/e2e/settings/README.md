@@ -25,6 +25,7 @@ the build's, runs the studio stage in shards with the Python stage following it 
 Exit code 0 only if every row completed, matched and is not silent.
 
 - `ONLY=<row,row>` runs those rows alone.
+- `PYTHON=0` runs the studio stage alone: no carve, no comparison.
 - `FULL=<checkout>` adds a third leg: the full repository's own prediction for the rows its sketch path supports
   (`full.py`), compared with the carve's torch path under RK4. That repository is not pinned here.
 
@@ -49,10 +50,20 @@ before a run. `matrix.mjs` makes the rows:
   and of the carve's torch path, integer columns equal.
 - A row is silent when the peak of the studio's render is under `bounds.silentPeak`, near-silent when its RMS is
   under `bounds.nearSilentRms`. Both fail the run and are listed by name.
+- A row that is silent, or whose every note ends on the frame it starts, must not be announced as a success: the
+  studio's notice must say so and give the note's on and off times. Every other row must say `Created ...`.
 - Each value row must reach the worker with the value the dialog shows, each audio row must show the file chosen.
 
 The audio of the two renders is not compared sample by sample: `metrics.json` records the difference, no bound is
 set on it.
+
+## Guidance
+
+`guidance.sh` is a measurement, not a verdict: the rows of `settings.json` `guidance` (one guidance value raised, one
+sound, the dialog's default steps, the render's clock pinned) through the same dialog, and a table of the note's
+times, the clip's level and the studio's notice at each value. `TABLE=<file.md>` names the table. `SOUNDS=first`
+takes one sound (at the default steps two sounds take over ten minutes), `STEPS=<n>` another step count; runs add up
+in `<out>/steps-<count>/` and the table is written from all of them.
 
 ## Outputs
 
@@ -70,3 +81,4 @@ set on it.
 | `full.py` | The optional full-repository leg |
 | `carve.sh` | The pinned carve, ready for `python.py` |
 | `run.sh` | The one command |
+| `guidance.sh`, `guidance.mjs` | The guidance sweep and its table |

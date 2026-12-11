@@ -5,13 +5,14 @@
 //                         feeds.json (the dialog as shown, what the worker was posted, each audio tensor's digest),
 //                         events.json (the columns, the two lists, the note's on and off times), metrics.json
 //   <out>/tensors/<row>/  the tensors the worker built, raw little-endian float32, and its record, for python.py
-// usage: STUDIO_URL=http://127.0.0.1:<port> node dialog.mjs --out <dir> [--shard k/n] [--only row,row]
+// usage: STUDIO_URL=http://127.0.0.1:<port> node dialog.mjs --out <dir> [--shard k/n] [--only row,row] [--guidance [--steps n] [--sounds key,key]]
+//   --guidance: the rows of the guidance sweep instead of the matrix (matrix.mjs guidanceRows)
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { audioData } from '../../../packages/app/studio/public/sound-match/host.mjs';
-import { launch, newPage, openStart, loadSurgeUi, soundMatchButton, clickButton, check, finish, guard, Backend } from '../opendaw/lib.mjs';
-import { declaration, rows } from './matrix.mjs';
+import { launch, newPage, openStart, loadSurgeUi, soundMatchButton, clickButton, check, finish, guard, Backend, DialogPattern } from '../opendaw/lib.mjs';
+import { declaration, rows, guidanceRows } from './matrix.mjs';
 
 const args = process.argv.slice(2);
 const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
@@ -33,7 +34,7 @@ const Sounds = Object.fromEntries(Object.entries(declaration.sounds).filter(([ke
 // default step count are dealt out first, one a shard: they are the long ones for the Python stage, which follows
 const signature = ({ sounds }) => `${Object.keys(sounds).length}${audioInputs.map((input) => sounds[input] ?? '').join('/')}`;
 const long = ({ name }) => name.endsWith('@default-steps');
-const wanted = rows(manifest, synth.controls).filter(({ name }) => only === null || only.includes(name)).sort((a, b) => signature(a).localeCompare(signature(b)));
+const wanted = (args.includes('--guidance') ? guidanceRows(manifest, declaration, { steps: option('--steps') === null ? null : Number(option('--steps')), sounds: option('--sounds')?.split(',') ?? null }) : rows(manifest, synth.controls)).filter(({ name }) => only === null || only.includes(name)).sort((a, b) => signature(a).localeCompare(signature(b)));
 const short = wanted.filter((row) => !long(row));
 const mine = [...wanted.filter(long).filter((_, position) => position % shards === shard),
   ...short.slice(Math.floor((shard * short.length) / shards), Math.floor(((shard + 1) * short.length) / shards))];
@@ -77,6 +78,9 @@ const match = async (page, { name, values, sounds, backend }) => {
   const lap = () => { clock.push(Date.now()); return (clock.at(-1) - clock.at(-2)) / 1000; };
   const seconds = {};
   const before = await page.evaluate(`({ records: window.__records.length, errors: (${errorReplies})() })`);
+  // a notice of an earlier match may still be on the page: this match's is one that was not there before
+  const noticesShown = (source) => [...document.body.innerText.matchAll(new RegExp(source, 'g'))].map((found) => found[0]);
+  const earlier = await page.evaluate(noticesShown, DialogPattern.source);
   await soundMatchButton(page).first().click(); await page.waitForTimeout(600);
   const item = await page.getByText('Match with options', { exact: false }).first().boundingBox();
   await page.mouse.click(item.x + 20, item.y + 6);
@@ -114,8 +118,9 @@ const match = async (page, { name, values, sounds, backend }) => {
   await page.waitForFunction(`window.__records.length > ${before.records} || (${errorReplies})() > ${before.errors} || /Sound Match failed/.test(document.body.innerText)`, null, { timeout: 9 * 60 * 1000, polling: 200 });
   seconds.untilRecord = lap();
   // the notice the user is left with
-  await page.waitForFunction(() => /Created [^\n]* on a new track|Sound Match failed/.test(document.body.innerText), null, { timeout: 120000, polling: 200 }).catch(() => {});
-  const notice = await page.evaluate(() => [...document.body.innerText.matchAll(/(Created [^\n]* on a new track[^\n]*|Sound Match failed[^\n]*)/g)].map((found) => found[0]).at(-1) ?? '');
+  const fresh = ([source, earlier]) => [...document.body.innerText.matchAll(new RegExp(source, 'g'))].map((found) => found[0]).find((text) => !earlier.includes(text)) ?? '';
+  await page.waitForFunction(fresh, [DialogPattern.source, earlier], { timeout: 120000, polling: 200 }).catch(() => {});
+  const notice = await page.evaluate(fresh, [DialogPattern.source, earlier]);
   seconds.untilNotice = lap();
   const got = await page.evaluate((records) => {
     if (window.__records.length <= records) return null;
@@ -146,7 +151,7 @@ const match = async (page, { name, values, sounds, backend }) => {
   return { wanted, shown, notice, seconds, ...(got ?? { record: null, feeds: null, dims: null }) };
 };
 
-const write = ({ name, origin, values: changed, sounds, backend }, { wanted, shown, notice, seconds, record, feeds, dims }) => {
+const write = ({ name, origin, values: changed, sounds, backend, sweep }, { wanted, shown, notice, seconds, record, feeds, dims }) => {
   const folder = `${out}rows/${name}/`;
   const tensors = `${out}tensors/${name}/`;
   for (const each of [folder, tensors]) { rmSync(each, { recursive: true, force: true }); mkdirSync(each, { recursive: true }); }
@@ -190,10 +195,19 @@ const write = ({ name, origin, values: changed, sounds, backend }, { wanted, sho
   note.lengthFrames = note.offFrame.map((frame, row) => frame - note.onFrame[row]);
   writeFileSync(`${folder}events.json`, `${JSON.stringify({ note, columns: record.outputs, state: record.lastInputs, parameters: record.events.parameters, notes: record.events.notes }, null, 1)}\n`);
   const sound = level(record.audio.flatMap((channel) => Array.from(channel)));
+  // the largest absolute value of the row the first graph returned: how far the prediction left its usual range
+  const stateLargest = Object.values(record.lastInputs ?? {}).flat(Infinity).reduce((most, value) => Math.max(most, Math.abs(Number(value))), 0);
   const silent = sound.peak < silentPeak;
   const nearSilent = !silent && sound.rms < nearSilentRms;
-  writeFileSync(`${folder}metrics.json`, `${JSON.stringify({ row: name, origin, completed: true, notice, ...sound, silent, nearSilent, note, backend: record.backend, inferenceMs: record.inferenceMs, harnessSeconds: seconds, steps: sent.steps, ...made }, null, 1)}\n`);
+  writeFileSync(`${folder}metrics.json`, `${JSON.stringify({ row: name, origin, sweep, completed: true, notice, ...sound, silent, nearSilent, note, stateLargest, backend: record.backend, inferenceMs: record.inferenceMs, harnessSeconds: seconds, steps: sent.steps, chromium: browser.version(), ...made }, null, 1)}\n`);
   index.push({ row: name, origin, completed: true });
+  // settings.json `notice`: a match nobody can hear is not announced as one to play
+  const noLength = note.lengthFrames.length > 0 && note.lengthFrames.every((length) => length <= 0);
+  const seconds3 = (frame) => (frame / record.sampleRate).toFixed(3);
+  const times = note.onFrame.every((frame, at) => notice.includes(`on at ${seconds3(frame)} s, off at ${seconds3(note.offFrame[at])} s`));
+  if (silent || noLength) check(`${name}: a match that is silent or has a note of no length is not reported as a success, and its notice gives the note's times`,
+    !/^Created/.test(notice) && /silent|no length/i.test(notice) && times, notice.slice(0, 240));
+  else check(`${name}: a match that can be heard is reported as created`, /^Created [^\n]* on a new track/.test(notice), notice.slice(0, 160));
   // last: python.py takes a row once this is there
   writeFileSync(`${tensors}done`, '');
   check(`${name}: the rendered match is not silent (peak >= ${silentPeak})`, !silent, `peak ${sound.peak.toExponential(2)}, rms ${sound.rms.toExponential(2)}, note ${note.key[0]} on ${note.onSeconds[0]?.toFixed(4)} s off ${note.offSeconds[0]?.toFixed(4)} s`);

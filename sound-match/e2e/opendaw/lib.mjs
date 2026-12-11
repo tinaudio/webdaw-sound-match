@@ -327,7 +327,6 @@ export const newPage = async (context, { gpu = Backend === 'webgpu', realPicker 
         // window.__runSteps does the same from inside a check, for the runs after it is set
         const cut = window.__runSteps ?? runSteps;
         if (this.__log && cut !== null && message?.type === 'run' && message.feeds.steps !== undefined) message = { ...message, feeds: { ...message.feeds, steps: [cut] } };
-        if (this.__log && runSteps !== null && message?.type === 'run' && message.feeds.steps !== undefined) message = { ...message, feeds: { ...message.feeds, steps: [runSteps] } };
         // the checks pin the plugin's clock, as the worker's `run` message allows; the UI itself never does
         if (this.__log && renderSeed !== null && message?.type === 'run') message = { ...message, renderSeed };
         // what a run was fed, by input name, for the dataset of the run
@@ -405,4 +404,5 @@ export const soundMatchWorker = async (page) => {
   return page.workers().filter((worker) => worker.url() === url).at(-1) ?? null;
 };
 
-export const DialogPattern = /(Created [^\n]* on a new track[^\n]*|Sound Match failed[^\n]*)/;
+// the last two: a match that cannot be heard (src/sound-match/Verdict.ts)
+export const DialogPattern = /(Created [^\n]* on a new track[^\n]*|Sound Match failed[^\n]*|Silent match:[^\n]*|Match without a held note:[^\n]*)/;

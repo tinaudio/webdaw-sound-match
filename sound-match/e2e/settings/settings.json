@@ -18,6 +18,17 @@
     "wasm": ["default", "sketch-only", "guidance-6-and-1", "sketch_cfg-200"],
     "meaning": "every row runs on WebGPU; these run again with the dialog's Backend on WASM, named <row>@wasm: the same graph on the CPU in the browser, which tells a difference of the GPU's arithmetic from a difference of the host"
   },
+  "notice": {
+    "meaning": "what the studio tells the user after a match. A row that renders silent (silentPeak), or whose every note ends on the frame it starts, must not read as a success: no 'Created ...' notice, the word silent or 'no length', and the note's on and off times in seconds as the events give them. Every other row must say 'Created ...'"
+  },
+  "guidance": {
+    "meaning": "a measurement, not a judgement: where the note's length and the clip's level collapse as one guidance value is raised and everything else stays at the bundle's default, steps included. Hand-picked values, denser where the combinations below went silent (sketch guidance between 10 and 20, content guidance between 20 and 50). Each sound is the only file chosen, so it feeds every audio input. guidance.sh runs these rows and writes the table",
+    "sounds": ["first", "second"],
+    "values": {
+      "sketch_cfg": [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 30, 50, 100, 200],
+      "content_cfg": [2, 6, 10, 15, 20, 25, 30, 35, 40, 45, 50, 100, 200]
+    }
+  },
   "sounds": {
     "first": "sound-match/e2e/opendaw/reference.wav",
     "second": "test-files/probe/kiteracer-brass.wav",

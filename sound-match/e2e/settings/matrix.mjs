@@ -50,6 +50,18 @@ export function rows(manifest, controls, declared = declaration) {
     .map((row) => ({ backend: 'webgpu', ...row }));
 }
 
+// The guidance sweep (settings.json `guidance`): one value raised, one sound; the Steps row left alone unless `steps`
+// names a count, and only the sounds of `sounds` when it is given
+export function guidanceRows(manifest, declared = declaration, { steps = null, sounds = null } = {}) {
+  const values = manifest.inputs.filter(({ kind }) => kind === 'value').map(({ name }) => name);
+  const first = manifest.inputs.find(({ kind }) => kind === 'audio')?.name;
+  return declared.guidance.sounds.filter((sound) => sounds === null || sounds.includes(sound)).flatMap((sound) => Object.entries(declared.guidance.values).flatMap(([input, swept]) => {
+    if (!values.includes(input)) throw new Error(`guidance: the bundle declares no value input ${input}`);
+    if (declared.sounds[sound] === undefined) throw new Error(`guidance: no sound ${sound}`);
+    return swept.map((value) => ({ name: `guidance-${sound}-${input}-${label(value)}`, origin: 'guidance sweep', values: { [input]: value, ...(steps === null ? {} : { steps }) }, sounds: { [first]: sound }, backend: 'webgpu', sweep: { sound, input, value } }));
+  }));
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const manifest = JSON.parse(readFileSync(process.argv[2], 'utf8'));
   const synth = JSON.parse(readFileSync(process.argv[3], 'utf8')).find(({ clapId }) => clapId === declaration.synth);
