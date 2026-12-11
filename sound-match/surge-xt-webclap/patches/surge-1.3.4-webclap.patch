@@ -1,0 +1,537 @@
+diff --git a/src/common/DebugHelpers.cpp b/src/common/DebugHelpers.cpp
+index d8bcecb..033f785 100644
+--- a/src/common/DebugHelpers.cpp
++++ b/src/common/DebugHelpers.cpp
+@@ -25,7 +25,7 @@
+ #include "windows.h"
+ #endif
+ 
+-#if MAC || LINUX
++#if (MAC || LINUX) && !SURGE_WEBCLAP
+ #include <execinfo.h>
+ #include <stdio.h>
+ #include <cstdlib>
+@@ -85,7 +85,7 @@ bool Surge::Debug::toggleConsole()
+ 
+ void Surge::Debug::stackTraceToStdout(int depth)
+ {
+-#if MAC || LINUX
++#if (MAC || LINUX) && !SURGE_WEBCLAP
+     void *callstack[128];
+     int i, frames = backtrace(callstack, 128);
+     char **strs = backtrace_symbols(callstack, frames);
+diff --git a/src/common/SurgeSynthesizer.cpp b/src/common/SurgeSynthesizer.cpp
+index 2109db6..54407b7 100644
+--- a/src/common/SurgeSynthesizer.cpp
++++ b/src/common/SurgeSynthesizer.cpp
+@@ -4202,7 +4202,8 @@ void loadPatchInBackgroundThread(SurgeSynthesizer *sy)
+ 
+     // Now we want to null out the patchLoadThread since everything is done
+     auto myThread = std::move(synth->patchLoadThread);
+-    myThread->detach();
++    if (myThread) // none in WebCLAP, see process()
++        myThread->detach();
+ 
+     return;
+ }
+@@ -4211,6 +4212,11 @@ void SurgeSynthesizer::processAudioThreadOpsWhenAudioEngineUnavailable(bool dang
+ {
+     if (!audio_processing_active || dangerMode)
+     {
++#if SURGE_WEBCLAP
++        // Without audio (WebCLAP's editor runs an engine of its own that never plays), patches load here, so
++        // this is where the editor's patch loads say so, as loadPatchInBackgroundThread does with audio
++        const bool loads = rawLoadEnqueued || patchid_queue >= 0 || has_patchid_file;
++#endif
+         processEnqueuedPatchIfNeeded();
+ 
+         auto lg = std::lock_guard<std::mutex>(patchLoadSpawnMutex);
+@@ -4259,6 +4265,11 @@ void SurgeSynthesizer::processAudioThreadOpsWhenAudioEngineUnavailable(bool dang
+         loadOscalgos();
+ 
+         storage.perform_queued_wtloads();
++
++#if SURGE_WEBCLAP
++        if (loads)
++            patchChanged = true;
++#endif
+     }
+ }
+ 
+@@ -4557,6 +4568,13 @@ void SurgeSynthesizer::process()
+ 
+         if (masterfade < 0.0001f)
+         {
++#if SURGE_WEBCLAP
++            // No threads in WebCLAP: the patch loads here, in this block, which is silent. The loader takes
++            // patchLoadSpawnMutex itself.
++            halt_engine = true;
++            stopSound();
++            loadPatchInBackgroundThread(this);
++#else
+             std::lock_guard<std::mutex> mg(patchLoadSpawnMutex);
+             // spawn patch-loading thread
+             stopSound();
+@@ -4572,6 +4590,7 @@ void SurgeSynthesizer::process()
+                 patchLoadThread->join();
+ 
+             patchLoadThread = std::make_unique<std::thread>(loadPatchInBackgroundThread, this);
++#endif
+ 
+             mech::clear_block<BLOCK_SIZE>(output[0]);
+             mech::clear_block<BLOCK_SIZE>(output[1]);
+diff --git a/src/common/dsp/effects/ResonatorEffect.cpp b/src/common/dsp/effects/ResonatorEffect.cpp
+index 21f14f8..7221a17 100644
+--- a/src/common/dsp/effects/ResonatorEffect.cpp
++++ b/src/common/dsp/effects/ResonatorEffect.cpp
+@@ -51,6 +51,10 @@ void ResonatorEffect::init()
+     sampleRateReset();
+     setvars(true);
+     bi = 0;
++#if SURGE_WEBCLAP
++    // the filter states ring on otherwise: suspend (the host's reset) calls init
++    memset(Reg, 0, sizeof(Reg));
++#endif
+ }
+ 
+ void ResonatorEffect::setvars(bool init)
+diff --git a/src/common/dsp/effects/chowdsp/spring_reverb/SpringReverbProc.cpp b/src/common/dsp/effects/chowdsp/spring_reverb/SpringReverbProc.cpp
+index a2bfbfb..7d41862 100644
+--- a/src/common/dsp/effects/chowdsp/spring_reverb/SpringReverbProc.cpp
++++ b/src/common/dsp/effects/chowdsp/spring_reverb/SpringReverbProc.cpp
+@@ -49,8 +49,14 @@ void SpringReverbProc::prepare(float sampleRate, int samplesPerBlock)
+     dcBlocker.prepare(sampleRate, 2);
+     dcBlocker.setCutoffFrequency(40.0f);
+ 
++#if SURGE_WEBCLAP
++    for (auto &lane : laneAPFs)
++        for (auto &apf : lane)
++            apf.prepare(sampleRate);
++#else
+     for (auto &apf : vecAPFs)
+         apf.prepare(sampleRate);
++#endif
+ 
+     lpf.prepare(sampleRate, 2);
+ 
+@@ -103,11 +109,17 @@ void SpringReverbProc::setParams(const Params &params, int numSamples)
+ 
+     auto apfG = 0.5f - 0.4f * params.spin;
+     float apfGVec alignas(16)[4] = {apfG, -apfG, apfG, -apfG};
++#if SURGE_WEBCLAP
++    for (int i = 0; i < 4; ++i)
++        for (auto &apf : laneAPFs[i])
++            apf.setParams(msToSamples(0.35f + 3.0f * params.size), apfGVec[i]);
++#else
+     VecType apfGVecAsVecType = 0;
+     for (int i = 0; i < 4; ++i)
+         apfGVecAsVecType[i] = apfGVec[i];
+     for (auto &apf : vecAPFs)
+         apf.setParams(msToSamples(0.35f + 3.0f * params.size), apfGVecAsVecType);
++#endif
+ 
+     constexpr float dampFreqLow = 4000.0f;
+     constexpr float dampFreqHigh = 18000.0f;
+@@ -138,10 +150,16 @@ void SpringReverbProc::processBlock(float *left, float *right, const int numSamp
+     };
+ 
+     auto doAPFProcess = [&]() {
++#if SURGE_WEBCLAP
++        for (int i = 0; i < 4; ++i)
++            for (auto &apf : laneAPFs[i])
++                simdState[i] = apf.processSample(simdState[i]);
++#else
+         auto yVec = VecType::fromRawArray(simdState);
+         for (auto &apf : vecAPFs)
+             yVec = apf.processSample(yVec);
+         yVec.copyToRawArray(simdState);
++#endif
+     };
+ 
+     auto doSpringOutput = [&](int ch) {
+diff --git a/src/common/dsp/effects/chowdsp/spring_reverb/SpringReverbProc.h b/src/common/dsp/effects/chowdsp/spring_reverb/SpringReverbProc.h
+index e451d8e..f497077 100644
+--- a/src/common/dsp/effects/chowdsp/spring_reverb/SpringReverbProc.h
++++ b/src/common/dsp/effects/chowdsp/spring_reverb/SpringReverbProc.h
+@@ -60,9 +60,15 @@ class SpringReverbProc
+     StateVariableFilter<float> dcBlocker;
+ 
+     static constexpr int allpassStages = 16;
++#if SURGE_WEBCLAP
++    // JUCE has no SIMDRegister on wasm: the four lanes run as four scalar cascades, the same math per lane
++    using APFCascade = std::array<SchroederAllpass<float, 2>, allpassStages>;
++    std::array<APFCascade, 4> laneAPFs;
++#else
+     using VecType = juce::dsp::SIMDRegister<float>;
+     using APFCascade = std::array<SchroederAllpass<VecType, 2>, allpassStages>;
+     APFCascade vecAPFs;
++#endif
+ 
+     std::function<float()> urng01; // A uniform 0,1 RNG
+     SmoothedValue<float, ValueSmoothingTypes::Linear> chaosSmooth;
+diff --git a/src/common/dsp/modulators/FormulaModulationHelper.cpp b/src/common/dsp/modulators/FormulaModulationHelper.cpp
+index 56564b2..ea1f650 100644
+--- a/src/common/dsp/modulators/FormulaModulationHelper.cpp
++++ b/src/common/dsp/modulators/FormulaModulationHelper.cpp
+@@ -439,9 +439,10 @@ void valueAt(int phaseIntPart, float phaseFracPart, SurgeStorage *storage,
+              FormulaModulatorStorage *fs, EvaluatorState *s, float output[max_formula_outputs],
+              bool justSetup)
+ {
+-#if HAS_LUA
++    // Also without Lua: callers loop over activeoutputs, which is not initialised otherwise
+     s->activeoutputs = 1;
+     memset(output, 0, max_formula_outputs * sizeof(float));
++#if HAS_LUA
+     if (s->L == nullptr)
+         return;
+ 
+diff --git a/src/common/dsp/modulators/FormulaModulationHelper.h b/src/common/dsp/modulators/FormulaModulationHelper.h
+index 9ed203b..7241860 100644
+--- a/src/common/dsp/modulators/FormulaModulationHelper.h
++++ b/src/common/dsp/modulators/FormulaModulationHelper.h
+@@ -82,7 +82,7 @@ struct EvaluatorState
+         raisedError = true;
+     }
+ 
+-    int activeoutputs;
++    int activeoutputs{1};
+ 
+     lua_State *L{nullptr}; // This is assigned by prepareForEvaluation to be one per thread
+ };
+diff --git a/src/surge-xt/SurgeSynthProcessor.cpp b/src/surge-xt/SurgeSynthProcessor.cpp
+index 67a18fa..13a2b82 100644
+--- a/src/surge-xt/SurgeSynthProcessor.cpp
++++ b/src/surge-xt/SurgeSynthProcessor.cpp
+@@ -20,7 +20,11 @@
+  * https://github.com/surge-synthesizer/surge
+  */
+ 
++#if !SURGE_HEADLESS
+ #include "SurgeSynthEditor.h"
++#else
++#include <juce_audio_formats/juce_audio_formats.h> // through the editor's headers otherwise
++#endif
+ #include "SurgeSynthProcessor.h"
+ #include "DebugHelpers.h"
+ #include "version.h"
+@@ -304,10 +308,12 @@ void SurgeSynthProcessor::patch_load_to_OSC(fs::path fullPath)
+     std::string pathStr = path_to_string(fullPath);
+     if (surge->storage.oscSending && !pathStr.empty())
+     {
++#if !SURGE_WEBCLAP
+         juce::OSCMessage om =
+             juce::OSCMessage(juce::OSCAddressPattern(juce::String("/patch/load")));
+         om.addString(pathStr);
+         oscHandler.send(om, true);
++#endif
+     }
+ }
+ 
+@@ -318,6 +324,7 @@ void SurgeSynthProcessor::param_change_to_OSC(std::string paramPath, int numval,
+ {
+     if (surge->storage.oscSending && !paramPath.empty())
+     {
++#if !SURGE_WEBCLAP
+         juce::OSCMessage om = juce::OSCMessage(juce::OSCAddressPattern(juce::String(paramPath)));
+         if (numval > 0)
+             om.addFloat32(val0);
+@@ -327,6 +334,7 @@ void SurgeSynthProcessor::param_change_to_OSC(std::string paramPath, int numval,
+             om.addFloat32(val2);
+         om.addString(valStr);
+         oscHandler.send(om, true);
++#endif
+     }
+ }
+ 
+@@ -1442,11 +1450,18 @@ void SurgeSynthProcessor::applyMidi(const juce::MidiMessage &m)
+ //==============================================================================
+ bool SurgeSynthProcessor::hasEditor() const
+ {
++#if SURGE_HEADLESS
++    return false; // the editor runs in the page (WebCLAP)
++#else
+     return true; // (change this to false if you choose to not supply an editor)
++#endif
+ }
+ 
+ juce::AudioProcessorEditor *SurgeSynthProcessor::createEditor()
+ {
++#if SURGE_HEADLESS
++    return nullptr;
++#else
+     if (surge)
+     {
+         return new SurgeSynthEditor(*this);
+@@ -1455,6 +1470,7 @@ juce::AudioProcessorEditor *SurgeSynthProcessor::createEditor()
+     {
+         return new SurgeSynthStartupErrorEditor(*this);
+     }
++#endif
+ }
+ 
+ //==============================================================================
+@@ -1464,11 +1480,13 @@ void SurgeSynthProcessor::getStateInformation(juce::MemoryBlock &destData)
+         return;
+ 
+     surge->populateDawExtraState();
++#if !SURGE_HEADLESS
+     auto sse = dynamic_cast<SurgeSynthEditor *>(getActiveEditor());
+     if (sse)
+     {
+         sse->populateForStreaming(surge.get());
+     }
++#endif
+ 
+     void *data = nullptr; // Surge instance owns this on return
+     unsigned int stateSize = surge->saveRaw(&data);
+@@ -1482,7 +1500,13 @@ void SurgeSynthProcessor::setStateInformation(const void *data, int sizeInBytes)
+         return;
+ 
+     surge->enqueuePatchForLoad(data, sizeInBytes);
++#if SURGE_WEBCLAP
++    // One thread in WebCLAP, so no audio thread to wait for: the state loads now, and whatever reads the
++    // state next (the page's snapshot after a host load, the host's next save) gets the new patch
++    surge->processAudioThreadOpsWhenAudioEngineUnavailable(true);
++#else
+     surge->processAudioThreadOpsWhenAudioEngineUnavailable();
++#endif
+     if (surge->audio_processing_active)
+     {
+         oscCheckStartup = true;
+@@ -1564,7 +1588,15 @@ juce::AudioProcessorParameter *SurgeSynthProcessor::getBypassParameter() const
+     return bypassParameter;
+ }
+ 
+-void SurgeSynthProcessor::reset() { blockPos = 0; }
++void SurgeSynthProcessor::reset()
++{
++    blockPos = 0;
++#if SURGE_WEBCLAP
++    // the host stopped (openDAW resets its devices on stop): the voices, held notes and FX tails die, as the
++    // bypass does in processBlock (stopSound frees the voices and suspends every FX)
++    surge->stopSound();
++#endif
++}
+ 
+ void SurgeSynthProcessor::tryLazyOscStartupFromStreamedState()
+ {
+diff --git a/src/surge-xt/gui/SurgeGUIEditor.cpp b/src/surge-xt/gui/SurgeGUIEditor.cpp
+index d26bc3a..1f372fe 100644
+--- a/src/surge-xt/gui/SurgeGUIEditor.cpp
++++ b/src/surge-xt/gui/SurgeGUIEditor.cpp
+@@ -20,7 +20,9 @@
+  * https://github.com/surge-synthesizer/surge
+  */
+ 
++#if !SURGE_WEBCLAP // a JUCE desktop debugging tool
+ #include "melatonin_inspector/melatonin_inspector.h"
++#endif
+ #include "SurgeGUIEditor.h"
+ #include "resource.h"
+ 
+@@ -452,7 +454,9 @@ SurgeGUIEditor::SurgeGUIEditor(SurgeSynthEditor *jEd, SurgeSynthesizer *synth)
+ 
+     juceEditor->processor.undoManager->resetEditor(this);
+ 
++#ifndef SURGE_SKIP_ODDSOUND_MTS
+     synth->storage.uiThreadChecksTunings = true;
++#endif
+ }
+ 
+ SurgeGUIEditor::~SurgeGUIEditor()
+@@ -465,7 +469,9 @@ SurgeGUIEditor::~SurgeGUIEditor()
+     populateDawExtraState(synth); // If I must die, leave my state for future generations
+     synth->storage.getPatch().dawExtraState.isPopulated = isPop;
+     synth->storage.removeErrorListener(this);
++#ifndef SURGE_SKIP_ODDSOUND_MTS
+     synth->storage.uiThreadChecksTunings = false;
++#endif
+ }
+ 
+ void SurgeGUIEditor::forceLFODisplayRebuild() { lfoDisplay->repaint(); }
+@@ -1867,6 +1873,36 @@ void SurgeGUIEditor::openOrRecreateEditor()
+ 
+             break;
+         }
++#if SURGE_WEBCLAP
++        // No undo history in WebCLAP: the host's covers the plugin (its state). No undo and redo buttons, and their
++        // "History" label, which is part of the background image, is covered with an empty stretch of the same row.
++        case Surge::Skin::Connector::NonParameterConnection::ACTION_UNDO:
++        {
++            struct Cover : juce::Component
++            {
++                std::function<SurgeImage *()> background;
++                int sourceOffset{0};
++
++                void paint(juce::Graphics &g) override
++                {
++                    if (auto *bg = background())
++                        bg->drawAt(g, (float)-(getX() - sourceOffset), (float)-getY(), 1.0);
++                }
++            };
++
++            // The label follows the buttons (undo, redo: two of these wide), up to the Save button
++            auto cover = std::make_unique<Cover>();
++            cover->background = [this]() { return bitmapStore->getImage(IDB_MAIN_BG); };
++            cover->sourceOffset = 100; // the row is empty 100 pixels to the left, between Patch and these
++            cover->setBounds(skinCtrl->x - 1, skinCtrl->y - 1, skinCtrl->w * 2 + 44, skinCtrl->h + 2);
++            cover->setInterceptsMouseClicks(false, false);
++            frame->addAndMakeVisible(*cover);
++            historyCover = std::move(cover);
++            break;
++        }
++        case Surge::Skin::Connector::NonParameterConnection::ACTION_REDO:
++            break;
++#else
+         case Surge::Skin::Connector::NonParameterConnection::ACTION_UNDO:
+         {
+             actionUndo = layoutComponentForSkin(skinCtrl, tag_action_undo);
+@@ -1883,6 +1919,7 @@ void SurgeGUIEditor::openOrRecreateEditor()
+ 
+             break;
+         }
++#endif
+         case Surge::Skin::Connector::NonParameterConnection::SAVE_PATCH:
+         {
+             auto q = layoutComponentForSkin(skinCtrl, tag_store);
+diff --git a/src/surge-xt/gui/SurgeGUIEditor.h b/src/surge-xt/gui/SurgeGUIEditor.h
+index d5b4316..a4d6a47 100644
+--- a/src/surge-xt/gui/SurgeGUIEditor.h
++++ b/src/surge-xt/gui/SurgeGUIEditor.h
+@@ -183,7 +183,9 @@ class SurgeGUIEditor : public Surge::GUI::IComponentTagValue::Listener,
+ 
+     bool debugFocus{false};
+     void globalFocusChanged(juce::Component *fc) override;
++#if !SURGE_WEBCLAP
+     std::unique_ptr<melatonin::Inspector> melatoninInspector;
++#endif
+ 
+   protected:
+     virtual void setParameter(long index, float value);
+@@ -665,6 +667,9 @@ class SurgeGUIEditor : public Surge::GUI::IComponentTagValue::Listener,
+     Surge::GUI::IComponentTagValue *statusMPE = nullptr, *statusTune = nullptr,
+                                    *statusZoom = nullptr, *actionUndo = nullptr,
+                                    *actionRedo = nullptr;
++#if SURGE_WEBCLAP
++    std::unique_ptr<juce::Component> historyCover; // over the "History" label of the undo buttons, see layout
++#endif
+     std::unique_ptr<Surge::Overlays::AboutScreen> aboutScreen;
+ 
+     std::unique_ptr<juce::Drawable> midiLearnOverlay;
+diff --git a/src/surge-xt/gui/SurgeGUIEditorMenuStructures.cpp b/src/surge-xt/gui/SurgeGUIEditorMenuStructures.cpp
+index b8d7afe..ce0d871 100644
+--- a/src/surge-xt/gui/SurgeGUIEditorMenuStructures.cpp
++++ b/src/surge-xt/gui/SurgeGUIEditorMenuStructures.cpp
+@@ -20,7 +20,9 @@
+  * https://github.com/surge-synthesizer/surge
+  */
+ 
++#if !SURGE_WEBCLAP // a JUCE desktop debugging tool
+ #include "melatonin_inspector/melatonin_inspector.h"
++#endif
+ #include "SurgeGUIEditor.h"
+ #include "SurgeGUIEditorTags.h"
+ #include "SurgeGUIUtils.h"
+@@ -1821,6 +1823,7 @@ juce::PopupMenu SurgeGUIEditor::makeDevMenu(const juce::Point<int> &where)
+     devSubMenu.addItem(Surge::GUI::toOSCase("Dump Undo/Redo Stack to stdout"), true, false,
+                        [this]() { undoManager()->dumpStack(); });
+ 
++#if !SURGE_WEBCLAP
+     if (melatoninInspector)
+     {
+         devSubMenu.addItem("Close Melatonin Inspector", [this]() {
+@@ -1840,6 +1843,7 @@ juce::PopupMenu SurgeGUIEditor::makeDevMenu(const juce::Point<int> &where)
+             melatoninInspector->setVisible(true);
+         });
+     }
++#endif
+ 
+ #ifdef INSTRUMENT_UI
+     devSubMenu.addItem(Surge::GUI::toOSCase("Show UI Instrumentation..."),
+diff --git a/src/surge-xt/gui/UndoManager.cpp b/src/surge-xt/gui/UndoManager.cpp
+index 03190eb..2e43ec4 100644
+--- a/src/surge-xt/gui/UndoManager.cpp
++++ b/src/surge-xt/gui/UndoManager.cpp
+@@ -350,6 +350,9 @@ struct UndoManagerImpl
+ 
+     void pushUndo(const UndoAction &r)
+     {
++#if SURGE_WEBCLAP
++        return; // no undo history: the host's covers the plugin (its state)
++#endif
+         if (!doPush)
+             return;
+ 
+@@ -408,6 +411,9 @@ struct UndoManagerImpl
+ 
+     void pushRedo(const UndoAction &r)
+     {
++#if SURGE_WEBCLAP
++        return;
++#endif
+         if (!doPush)
+             return;
+         auto g = CleanupGuard(this);
+@@ -768,6 +774,9 @@ struct UndoManagerImpl
+ 
+     void pushPatch(UndoManager::Target to = UndoManager::UNDO)
+     {
++#if SURGE_WEBCLAP
++        return; // spares streaming the whole patch for a record that is never kept
++#endif
+         auto r = UndoPatch();
+         r.data = nullptr;
+         r.dataSz = 0;
+diff --git a/src/surge-xt/osc/OpenSoundControl.h b/src/surge-xt/osc/OpenSoundControl.h
+index 341b161..f6abb98 100644
+--- a/src/surge-xt/osc/OpenSoundControl.h
++++ b/src/surge-xt/osc/OpenSoundControl.h
+@@ -36,7 +36,9 @@
+ ** open source in September 2018.
+ */
+ 
++#if !SURGE_WEBCLAP
+ #include "juce_osc/juce_osc.h"
++#endif
+ #include "SurgeSynthesizer.h"
+ #include "SurgeStorage.h"
+ #include <fmt/core.h>
+@@ -49,6 +51,30 @@ namespace Surge
+ namespace OSC
+ {
+ 
++#if SURGE_WEBCLAP
++// No sockets in a browser: OSC is off. This stand-in keeps its settings and answers every attempt to start it
++// with a failure.
++class OpenSoundControl
++{
++  public:
++    void initOSC(SurgeSynthProcessor *, const std::unique_ptr<SurgeSynthesizer> &) {}
++    bool initOSCIn(int) { return false; }
++    bool initOSCInRange(int, int) { return false; }
++    bool initOSCOut(int, std::string) { return false; }
++    void stopListening(bool = true) {}
++    void tryOSCStartup() {}
++    void sendAllParams() {}
++    void sendAllModulators() {}
++    void stopSending(bool = true) {}
++
++    int iportnum = DEFAULT_OSC_PORT_IN;
++    int oportnum = DEFAULT_OSC_PORT_OUT;
++    std::string outIPAddr = DEFAULT_OSC_IPADDR_OUT;
++    bool listening = false;
++    bool sendingOSC = false;
++    bool restoredFromLastBound = false;
++};
++#else
+ class OpenSoundControl : public juce::OSCReceiver,
+                          public SurgeSynthesizer::ModulationAPIListener,
+                          juce::OSCReceiver::Listener<juce::OSCReceiver::RealtimeCallback>
+@@ -118,6 +144,7 @@ class OpenSoundControl : public juce::OSCReceiver,
+ 
+     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OpenSoundControl)
+ };
++#endif
+ 
+ // Makes sure that decimal *points* are used, not commas
+ inline std::string float_to_clocalestr_wprec(float value, int precision)

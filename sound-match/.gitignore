@@ -1,0 +1,6 @@
+/node_modules/
+/surge-xt-webclap/.build/
+/e2e/opendaw/*.png
+/e2e/opendaw/*.log
+/e2e/opendaw/*-report.json
+/e2e/opendaw/out/
