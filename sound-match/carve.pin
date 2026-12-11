@@ -1,0 +1,6 @@
+# The carve: the repository and commit whose export code makes the model bundle. The one place it is pinned.
+# ref is a branch that holds the commit: the repository's main. Its synth-setter-export reads a checkpoint and
+# its statistics from Hugging Face itself.
+repo=tinaudio/steerable-synth-setter
+ref=main
+commit=9647b2531548880647661f9ce4b7f270cad860b8

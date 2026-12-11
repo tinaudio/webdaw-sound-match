@@ -60,3 +60,26 @@ jobs:
           node-version: 24
       - name: Host rules unit tests, against a made-up bundle
         run: node --test packages/app/studio/src/sound-match/host.unit.test.mjs
+
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/sound-match/bundle
+          key: sound-match-bundle-${{ hashFiles('sound-match/bundle/bundle.pin') }}
+      - name: Published model bundle, graphs run on the fixed input at 5 steps against the release's record
+        env:
+          # this repository's own release; nothing is read from another repository
+          GH_TOKEN: ${{ github.token }}
+        run: sound-match/bundle/bundle.sh smoke
+      - name: Published model bundle through the v2 host's load
+        run: node sound-match/bundle/load.mjs

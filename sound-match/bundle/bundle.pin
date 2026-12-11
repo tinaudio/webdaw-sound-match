@@ -1,0 +1,7 @@
+# The published real-demo model bundle: a release of this repository, and the SHA-256 of its manifest.json.
+# The manifest carries the digest of every file of the bundle; smoke.json is the record bundle.sh smoke holds it
+# to. Written by bundle.sh publish; never edited to an old tag.
+repo=tinaudio/webdaw-sound-match
+tag=sound-match-model-v4
+manifestSha256=f6c2eac10cdd2b41b876f70f504cc160d347ea9d5961113bde78a595db5a2f38
+smokeSha256=3c1939cfe775f22011b40ca5a1b8ac516150a3408768be3812cc7ddd7744549f
