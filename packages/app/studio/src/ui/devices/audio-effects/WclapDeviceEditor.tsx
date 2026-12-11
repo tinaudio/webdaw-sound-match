@@ -4,12 +4,15 @@ import {
     DeviceHost,
     InstrumentFactories,
     WclapAudioPort,
+    WclapInstrumentBoxAdapter,
     WclapPluginInfo
 } from "@opendaw/studio-adapters"
 import {
     asInstanceOf,
     clamp,
+    DefaultObservableValue,
     EmptyExec,
+    Errors,
     isDefined,
     Lifecycle,
     Option,
@@ -43,6 +46,8 @@ import {WclapAdapter, WclapWindows} from "@/service/WclapWindows"
 import {WclapFrame} from "@/service/WclapFrame"
 import {StoredWclapPlugin, WclapDescriber} from "@/service/WclapDescriber"
 import {WclapNames} from "@/service/WclapNames"
+import {SoundMatch} from "@/service/SoundMatch"
+import {SoundMatchDialog} from "@/ui/devices/audio-effects/SoundMatchDialog"
 import {WclapCatalog, WclapIndexFolder} from "@/opendaw-api"
 import {ParameterTree, WclapParameterTree} from "@/ui/devices/audio-effects/WclapParameterTree"
 import {populateSidechainMenu} from "@/ui/devices/SidechainButton"
@@ -245,6 +250,132 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         engine.wclapRetry(url)
         select(url, chosen.unwrap())
     }
+    const useSoundMatchPlugin = (): void => {
+        const generation = ++pick.generation
+        vendorLabel.classList.remove("failed")
+        vendorLabel.textContent = "Loading…"
+        const downloading = ({message}: SoundMatch.Progress): void => {
+            if (generation === pick.generation) {vendorLabel.textContent = message}
+        }
+        Promise.all([SoundMatch.storePlugin(downloading), SoundMatch.basePreset()])
+            .then(([url, preset]) => {
+                if (generation !== pick.generation) {return}
+                engine.wclapRetry(url)
+                const previous = state.info?.name
+                editing.modify(() => {
+                    WclapStates.select(adapter.box, url, SoundMatch.ClapId)
+                    adapter.box.pluginState.setValue(preset)
+                    WclapStates.name(project, adapter.box, previous, SoundMatch.PluginName)
+                })
+                refreshStored()
+            })
+            .catch(error => {
+                if (generation !== pick.generation) {return}
+                vendorLabel.classList.add("failed")
+                vendorLabel.textContent = `Failed: ${error}`
+                RuntimeNotifier.notify({message: `Could not load ${SoundMatch.PluginName}: ${error}`, icon: "Warning"})
+            })
+    }
+    const runSoundMatch = async (settings: SoundMatch.Settings, sourceName: string, note: string): Promise<void> => {
+        if (!(adapter instanceof WclapInstrumentBoxAdapter)) {return}
+        const blocked = SoundMatch.blocked(adapter)
+        if (blocked.nonEmpty()) {
+            RuntimeNotifier.notify({message: `Sound Match failed: ${blocked.unwrap("blocked")}`, icon: "Warning"})
+            return
+        }
+        const abort = new AbortController()
+        const fraction = new DefaultObservableValue(0.0)
+        const dialog = RuntimeNotifier.progress({
+            headline: "Sound Match", message: "Loading the model…", progress: fraction, cancel: () => abort.abort(Errors.AbortError)
+        })
+        const show = ({message, fraction: done}: SoundMatch.Progress): void => {
+            dialog.message = message
+            fraction.setValue(done ?? 0.0)
+        }
+        const result = await Promises.tryCatch(SoundMatch.run(settings, adapter.box.url.getValue(), show, abort.signal)
+            .then(async match => {
+                show({message: "Loading the matched device…", fraction: 1.0})
+                return {match, applied: await SoundMatch.apply(project, adapter, match, sourceName, abort.signal)}
+            }))
+        dialog.terminate()
+        fraction.terminate()
+        if (result.status === "rejected") {
+            if (Errors.isAbort(result.error)) {return}
+            console.warn(result.error)
+            RuntimeNotifier.notify({message: `Sound Match failed: ${SoundMatch.explain(result.error)}`, icon: "Warning"})
+            return
+        }
+        const {match: {events, backend, seconds}, applied: {device}} = result.value
+        const keys = events.notes.filter(note => note.type === SoundMatch.NoteOn).map(note => note.key).join(", ")
+        RuntimeNotifier.notify({
+            message: `Created ${device.label.getValue()} on a new track from ${sourceName}: ${events.parameters.length} parameters, `
+                + `MIDI note ${keys} (${backend}, ${seconds.toFixed(1)} s). Press play, or Sound Match > Play match.`
+                + (note.length > 0 ? ` Note: ${note}.` : "")
+        })
+    }
+    const soundMatch = async (): Promise<void> => {
+        const files = await Files.open({
+            types: [{description: "Target sound", accept: {"audio/*": [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aif", ".aiff"]}}],
+            multiple: false
+        }).catch(() => [])
+        if (files.length === 0) {return}
+        const read = await Promises.tryCatch(SoundMatch.readSound(files[0]))
+        if (read.status === "rejected") {
+            RuntimeNotifier.notify({message: `Sound Match failed: ${SoundMatch.explain(read.error)}`, icon: "Warning"})
+            return
+        }
+        await runSoundMatch(SoundMatch.demoSettings(read.value.bytes), files[0].name, read.value.note)
+    }
+    const audition = (pick: (sounds: SoundMatch.Audition) => Option<ReadonlyArray<Float32Array>>): void => {
+        SoundMatch.auditionOf(uuidString).ifSome(sounds => pick(sounds).ifSome(channels => {
+            service.audioContext.resume().then(() => SoundMatch.play(service.audioContext, channels, sounds.sampleRate), EmptyExec)
+        }))
+    }
+    // the two sounds of the match that made this device: absent on any other device and after a reload
+    const auditionItems = (): ReadonlyArray<MenuItem> => SoundMatch.auditionOf(uuidString).match({
+        none: () => [],
+        some: ({reference}) => [
+            MenuItem.default({label: "Play match"}).setTriggerProcedure(() => audition(({match}) => Option.wrap(match))),
+            MenuItem.default({label: "Play reference", selectable: reference.nonEmpty()})
+                .setTriggerProcedure(() => audition(({reference}) => reference))
+        ]
+    })
+    const soundMatchMenu = MenuItem.root().setRuntimeChildrenProcedure(parent => parent.addMenuItem(
+        ...auditionItems(),
+        MenuItem.default({label: "Match an audio file...", separatorBefore: SoundMatch.auditionOf(uuidString).nonEmpty()})
+            .setTriggerProcedure(() => {soundMatch()}),
+        MenuItem.default({label: "Match with options...", separatorBefore: true})
+            .setTriggerProcedure(() => {
+                SoundMatchDialog.open(({settings, sourceName, note}) => {runSoundMatch(settings, sourceName, note)})
+                    .catch(error => RuntimeNotifier.notify({
+                        message: `Sound Match failed: ${SoundMatch.explain(error)}`, icon: "Warning"
+                    }))
+            })
+    ))
+    // an instrument that holds no plugin offers this build in one click; the download shows on the device
+    const loadSoundMatchGroup: HTMLElement = (
+        <div className="group hidden">
+            <Button lifecycle={lifecycle}
+                    onClick={useSoundMatchPlugin}
+                    appearance={{
+                        framed: true, cursor: "pointer", color: Colors.green,
+                        tooltip: "Download the plugin once (263 MB) and load it into this device"
+                    }}>
+                <span className="button-label">Load {SoundMatch.PluginName}</span>
+            </Button>
+        </div>
+    )
+    const soundMatchGroup: HTMLElement = (
+        <div className="group hidden">
+            <MenuButton root={soundMatchMenu}
+                        appearance={{
+                            framed: true, color: Colors.shadow, activeColor: Colors.white,
+                            tooltip: "Predict this synth's parameters from a target sound"
+                        }}>
+                <span className="button-label">Sound Match</span>
+            </MenuButton>
+        </div>
+    )
     // The hub notifies per child, so an earlier child's notification sees later children without an adapter yet
     const parameterOf = (paramBox: WclapParameterBox): Optional<AutomatableParameterFieldAdapter> =>
         adapter.parameters.parameters().find(parameter => parameter.address.equals(paramBox.value.address))
@@ -378,7 +509,12 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
                             engine.wclapRetry(url)
                             select(url, info)
                         })))),
-            MenuItem.default({label: "Import WebCLAP...", separatorBefore: true})
+            MenuItem.default({
+                label: SoundMatch.PluginName, separatorBefore: true, hidden: kind !== "instrument",
+                selectable: adapter.box.parameters.pointerHub.isEmpty(),
+                checked: adapter.clapIdField.getValue() === SoundMatch.ClapId
+            }).setTriggerProcedure(useSoundMatchPlugin),
+            MenuItem.default({label: "Import WebCLAP..."})
                 .setTriggerProcedure(() => {
                     pick.generation++
                     browse()
@@ -475,6 +611,8 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
             </div>
             {updateGroup}
             {pluginButtons}
+            {loadSoundMatchGroup}
+            {soundMatchGroup}
             {audioInGroup}
         </div>
     )
@@ -589,6 +727,8 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         }, {capture: true}),
         adapter.clapIdField.catchupAndSubscribe(field => {
             pluginButtons.classList.toggle("hidden", field.getValue().length === 0)
+            soundMatchGroup.classList.toggle("hidden", adapter.type !== "instrument" || field.getValue() !== SoundMatch.ClapId)
+            loadSoundMatchGroup.classList.toggle("hidden", adapter.type !== "instrument" || field.getValue().length > 0)
             showPlugin()
         }),
         adapter.urlField.subscribe(showPlugin),

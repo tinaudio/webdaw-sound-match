@@ -2,7 +2,8 @@ import {asDefined, Lazy, Procedure, unitValue, UUID} from "@opendaw/lib-std"
 import {Soundfont, SoundfontMetaData} from "@opendaw/studio-adapters"
 import {OpenDAWHeaders} from "./OpenDAWHeaders"
 import {SoundfontIndex} from "./SoundfontIndex"
-import {fetchIndex} from "./IndexFetch"
+import {fetchIndex, fetchIndexBounded} from "./IndexFetch"
+import {RemoteIndexes} from "./RemoteIndexes"
 import {Promises} from "@opendaw/lib-runtime"
 
 export class OpenSoundfontAPI {
@@ -21,6 +22,15 @@ export class OpenSoundfontAPI {
     async tree(): Promise<SoundfontIndex> {return this.#memoized()}
 
     async all(): Promise<ReadonlyArray<Soundfont>> {return SoundfontIndex.flatten(await this.#memoized())}
+
+    // synth-setter: for the device browser, which lists without the cloud soundfonts rather than wait: rejects
+    // after a bounded number of attempts (a rejection is not memoized, the next call asks again)
+    readonly #listed: () => Promise<SoundfontIndex> = Promises.memoizeAsync(() =>
+        fetchIndexBounded(OpenSoundfontAPI.IndexFile, OpenDAWHeaders).then(json => SoundfontIndex.schema.parse(json)))
+
+    async listed(): Promise<ReadonlyArray<Soundfont>> {
+        return SoundfontIndex.flatten(await RemoteIndexes.track("soundfonts", this.#listed()))
+    }
 
     async get(uuid: UUID.Bytes): Promise<Soundfont> {
         const uuidAsString = UUID.toString(uuid)

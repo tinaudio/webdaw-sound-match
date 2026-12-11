@@ -51,6 +51,17 @@ component
         > input
           font-size: 12px
 
+    // synth-setter: the online catalogues' state, beside the query
+    > span.notice
+      grid-column: 3
+      min-width: 0
+      font-size: 11px
+      line-height: 1.2
+      color: $count-color
+
+      &.unavailable
+        color: var(--color-orange)
+
   > svg
     grid-column: 1 / -1
 

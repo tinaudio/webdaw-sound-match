@@ -1,0 +1,81 @@
+component
+  display: flex
+  flex-direction: column
+  row-gap: 0.75em
+  // the dialog caps its own size: the rows scroll inside it, the buttons stay in view
+  min-height: 0
+  overflow-y: auto
+
+  fieldset
+    display: flex
+    flex-direction: column
+    row-gap: 0.5em
+    // a fieldset is as wide as its content unless told otherwise: a long file name is cut instead
+    min-width: 0
+    flex-shrink: 0
+    border: 1px solid rgba(white, 0.1)
+    border-radius: 0.25em
+    padding: 0.5em 0.75em 0.75em
+
+  legend
+    opacity: 0.6
+    padding: 0 0.25em
+
+  .row
+    display: flex
+    align-items: center
+    column-gap: 0.75em
+
+    > label
+      flex: 0 0 min(13em, 45%)
+      opacity: 0.8
+
+    &.drop
+      outline: 1px dashed rgba(white, 0.5)
+      outline-offset: 0.25em
+
+    > .file
+      flex: 0 1 auto
+      min-width: 0
+      opacity: 0.8
+      overflow: hidden
+      text-overflow: ellipsis
+      white-space: nowrap
+
+    > .note, > .range
+      flex: 0 0 auto
+      opacity: 0.5
+
+      &:empty
+        display: none
+
+    &:has(> .note:not(:empty))
+      flex-wrap: wrap
+      row-gap: 0.25em
+
+      > .file
+        flex: 1 1 0
+
+      > .note
+        flex: 0 0 100%
+        text-align: right
+
+    input.webgpu:disabled + label
+      opacity: 0.3
+      pointer-events: none
+
+  .groups
+    flex-wrap: wrap
+    row-gap: 0.25em
+
+  .contour
+    display: flex
+    flex-direction: column
+    row-gap: 0.5em
+
+  .hidden
+    display: none
+
+  .error
+    color: rgb(255, 120, 100)
+    min-height: 1em

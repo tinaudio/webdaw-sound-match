@@ -5,8 +5,10 @@ import {network, Promises} from "@opendaw/lib-runtime"
 import {Browser} from "@opendaw/lib-dom"
 import {InstrumentFactories} from "@opendaw/studio-adapters"
 import {EffectFactories, PresetMeta} from "@opendaw/studio-core"
+import {HttpStatus, retryTransient} from "./HttpRetry"
 import {OpenDAWHeaders} from "./OpenDAWHeaders"
 import {CommunityIndex, PresetDevices} from "./CommunityIndex"
+import {RemoteIndexes} from "./RemoteIndexes"
 
 const Devices: PresetDevices = {
     isInstrument: (key: string): key is InstrumentFactories.Keys => Object.hasOwn(InstrumentFactories.Named, key),
@@ -38,8 +40,10 @@ export class OpenPresetAPI {
 
     async #listGroup(group: string): Promise<ReadonlyArray<PresetMeta>> {
         const url = `${OpenPresetAPI.FileRoot}/${group}/index.json?t=${Date.now()}`
-        const result = await Promises.tryCatch(Promises.retry(() =>
-            network.defaultFetch(url, OpenDAWHeaders).then(response => response.json())))
+        // synth-setter: three attempts as for the other catalogues (network.defaultFetch alone makes up to 29)
+        const result = await Promises.tryCatch(RemoteIndexes.track("presets", retryTransient(() =>
+            fetch(url, OpenDAWHeaders)
+                .then(response => response.ok ? response.json() : Promise.reject(new HttpStatus(response.status))), 3)))
         if (result.status === "rejected") {
             console.warn("OpenPresetAPI.list fetch failed", url, result.error)
             return []

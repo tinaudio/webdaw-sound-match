@@ -3,6 +3,7 @@ import {network, Promises} from "@opendaw/lib-runtime"
 import {HttpStatus, retryTransient} from "./HttpRetry"
 import {OpenDAWHeaders} from "./OpenDAWHeaders"
 import {WclapIndex, WclapIndexEntry} from "./WclapIndex"
+import {RemoteIndexes} from "./RemoteIndexes"
 
 // openDAW-hosted bundles at `<FileRoot>/<uuid>.wclap`, gzip without .gz (the host would send Content-Encoding)
 export class OpenWclapAPI {
@@ -21,7 +22,7 @@ export class OpenWclapAPI {
     private constructor() {}
 
     // a missing or broken index is an empty catalogue for now, unlike samples nothing waits for it
-    tree(): Promise<WclapIndex> {return this.#memoized().catch(() => WclapIndex.Empty)}
+    tree(): Promise<WclapIndex> {return RemoteIndexes.track("WebCLAP plugins", this.#memoized()).catch(() => WclapIndex.Empty)}
 
     async all(): Promise<ReadonlyArray<WclapIndexEntry>> {return WclapIndex.flatten(await this.tree())}
 

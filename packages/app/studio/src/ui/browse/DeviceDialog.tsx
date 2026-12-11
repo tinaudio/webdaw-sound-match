@@ -19,6 +19,7 @@ import {ContextMenu, MenuItem, PresetEntry, StudioPreferences} from "@opendaw/st
 import {Devices, NoteStreamReceiver} from "@opendaw/studio-adapters"
 import type {StudioService} from "@/service/StudioService"
 import {CommunityAPI} from "@/opendaw-api/CommunityAPI"
+import {RemoteIndexes} from "@/opendaw-api/RemoteIndexes"
 import {Dialog} from "@/ui/components/Dialog"
 import {Checkbox} from "@/ui/components/Checkbox"
 import {NumberInput} from "@/ui/components/NumberInput"
@@ -27,7 +28,6 @@ import {Button} from "@/ui/components/Button"
 import {SearchInput} from "@/ui/components/SearchInput"
 import {installScrollbars} from "@/ui/components/Scrollbars"
 import {Surface} from "@/ui/surface/Surface"
-import {ThreeDots} from "@/ui/spinner/ThreeDots"
 import {SpotlightCreate} from "@/ui/spotlight/SpotlightCreate"
 import {DeviceBundle, DeviceCatalog, DeviceEntry, DeviceEntryKind} from "@/ui/browse/DeviceCatalog"
 import {TextTooltip} from "@/ui/surface/TextTooltip"
@@ -236,6 +236,17 @@ export namespace DeviceDialog {
         )
         const search: HTMLElement = <SearchInput lifecycle={lifecycle} model={searchText} placeholder="Search names and tags"/>
         const count: HTMLElement = <span className="count"/>
+        // synth-setter: says, without blocking the list, that online catalogues are still loading or did not answer
+        const notice: HTMLElement = <span className="notice"/>
+        const pending = {count: 0}
+        const renderNotice = (): void => {
+            const unavailable = RemoteIndexes.unavailable.getValue()
+            notice.textContent = unavailable.length > 0
+                ? "Online catalogues unavailable: showing built-in devices and what is stored on this device."
+                : pending.count > 0 ? "Loading online catalogues…" : ""
+            notice.title = unavailable.length > 0 ? `No answer for: ${unavailable.join(", ")}` : ""
+            notice.classList.toggle("unavailable", unavailable.length > 0)
+        }
         const toggle = (model: DefaultObservableValue<boolean>, tooltip: string, symbol: IconSymbol) => (
             <Checkbox lifecycle={lifecycle} model={model}
                       appearance={{tooltip, activeColor: Colors.blue, framed: true, landscape: true}}>
@@ -342,12 +353,7 @@ export namespace DeviceDialog {
                 element.classList.toggle("selected", selected.mapOr(entry => entry.key === key, false)))
             visible.forEach(renderBrief)
         }
-        const ready = {value: false}
         const render = (): void => {
-            if (!ready.value) {
-                rows.replaceChildren(<div className="loading"><ThreeDots/></div>)
-                return
-            }
             const query = searchText.getValue().trim()
             const entries = DeviceCatalog.entriesFor(slot, sources.getValue())
             visible.splice(0, visible.length, ...entries
@@ -358,7 +364,7 @@ export namespace DeviceDialog {
             if (visible.length === 0) {rows.appendChild(<span className="empty">Nothing matches.</span>)}
             markSelection()
             if (!selected.mapOr(entry => visible.some(({key}) => key === entry.key), false)) {pendingPick.terminate()}
-            if (query.length > 0 && visible.length === 1 && !cancelledKeys.has(visible[0].key)
+            if (pending.count === 0 && query.length > 0 && visible.length === 1 && !cancelledKeys.has(visible[0].key)
                 && !selected.mapOr(entry => entry.key === visible[0].key, false)) {
                 choose(visible[0])
             }
@@ -469,6 +475,7 @@ export namespace DeviceDialog {
                         {search}
                         {count}
                     </div>
+                    {notice}
                 </div>
                 {tagList}
                 {list}
@@ -517,6 +524,7 @@ export namespace DeviceDialog {
             filter.showSoundfonts.subscribe(render),
             ...Object.values(filter).map(model => model.subscribe(renderTags)),
             sources.subscribe(render),
+            RemoteIndexes.unavailable.subscribe(renderNotice),
             service.presets.userIndex.subscribe(() => sources.setValue({...sources.getValue(), presets: service.presets.presets()})),
             service.presets.cloudIndex.subscribe(() => sources.setValue({...sources.getValue(), presets: service.presets.presets()})),
             selected.subscribe(() => {
@@ -541,26 +549,33 @@ export namespace DeviceDialog {
         render()
         renderTags()
         renderCard()
-        Promise.all([
-            service.presets.cloudReady,
-            CommunityAPI.get().scripts().then(index => index.scripts, (reason: unknown) => {
+        // synth-setter: the built-in devices are listed at once and each online catalogue joins when it answers,
+        // so a server that does not answer (blocked by CORS, offline) leaves a shorter list, not a spinner
+        const join = <T, >(catalogue: Promise<T>, merge: (value: T) => Partial<DeviceCatalog.Sources>): void => {
+            pending.count++
+            catalogue.then(merge, (reason: unknown) => {
                 console.warn(reason)
-                return []
-            }),
-            SpotlightCreate.wclaps(),
-            category === "instrument" ? DeviceCatalog.loadSoundfonts() : Promise.resolve([])
-        ]).then(([_, scripts, wclaps, soundfonts]) => {
-            if (!dialog.open) {return}
-            ready.value = true
-            sources.setValue({presets: service.presets.presets(), scripts, wclaps, soundfonts})
-            Promise.all(DeviceCatalog.entriesFor(slot, sources.getValue())
-                .filter(DeviceCatalog.isLarge)
-                .map(entry => entry.download.unwrap().stored()
-                    .then(stored => {if (stored) {storedKeys.add(entry.key)}}, (reason: unknown) => console.warn(reason))))
-                .then(() => {if (dialog.open) {visible.forEach(renderBrief)}})
-            currentKey.ifSome(key => Option.wrap(visible.find(entry => entry.kind === "device" && entry.deviceKey === key))
-                .ifSome(select))
-        })
+                return {}
+            }).then(partial => {
+                pending.count--
+                if (!dialog.open) {return}
+                renderNotice()
+                sources.setValue({...sources.getValue(), presets: service.presets.presets(), ...partial})
+                Promise.all(DeviceCatalog.entriesFor(slot, sources.getValue())
+                    .filter(entry => DeviceCatalog.isLarge(entry) && !storedKeys.has(entry.key))
+                    .map(entry => entry.download.unwrap().stored()
+                        .then(stored => {if (stored) {storedKeys.add(entry.key)}}, (reason: unknown) => console.warn(reason))))
+                    .then(() => {if (dialog.open) {visible.forEach(renderBrief)}})
+            })
+        }
+        join(service.presets.cloudReady, () => ({}))
+        join(CommunityAPI.get().scripts(), index => ({scripts: index.scripts}))
+        join(SpotlightCreate.wclaps(), wclaps => ({wclaps}))
+        if (category === "instrument") {join(DeviceCatalog.loadSoundfonts(), soundfonts => ({soundfonts}))}
+        renderNotice()
+        sources.setValue({...sources.getValue(), presets: service.presets.presets()})
+        currentKey.ifSome(key => Option.wrap(visible.find(entry => entry.kind === "device" && entry.deviceKey === key))
+            .ifSome(select))
         if (isDefined(piano)) {armEditing()}
         dialog.addEventListener("close", () => {
             if (!approved.value) {audition.cancel()}

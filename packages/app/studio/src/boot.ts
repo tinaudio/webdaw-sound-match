@@ -14,7 +14,7 @@ import {installCursors} from "@/ui/Cursors.ts"
 import {BuildInfo} from "./BuildInfo"
 import {Surface} from "@/ui/surface/Surface.tsx"
 import {Layers} from "@/ui/surface/Layers.tsx"
-import {replaceChildren} from "@opendaw/lib-jsx"
+import {replaceChildren, RouteLocation} from "@opendaw/lib-jsx"
 import {
     AudioContexts,
     AudioWorklets,
@@ -51,6 +51,7 @@ import {MasteringDeviceBoxType, MasteringDeviceUrl} from "@opendaw/studio-matche
 import {CustomServerDialogs} from "@/custom-server/CustomServerDialogs"
 import {StorageFull} from "@/storage/StorageFull"
 import {StorageUsage} from "@/storage/StorageUsage"
+import {SoundMatch} from "@/service/SoundMatch"
 
 if ("stackTraceLimit" in Error) {Error.stackTraceLimit = 50}
 
@@ -195,6 +196,11 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     })
     StorageFull.install(service.assetCache, () => StorageUsage.refresh().finally())
     replaceChildren(surface.ground, App(service))
+    // the start page is a project with the Sound Match device, a deep link keeps its own page
+    if (RouteLocation.get().path === "/") {
+        SoundMatch.startProject(service).catch((reason: unknown) =>
+            RuntimeNotifier.notify({message: `Could not open the start project: ${reason}`, icon: "Warning"}))
+    }
     Tour.install(service)
     AnimationFrame.start(window)
     installCursors()

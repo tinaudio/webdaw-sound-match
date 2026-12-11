@@ -5,6 +5,7 @@ import {HttpStatus, retryTransient} from "./HttpRetry"
 import {OpenDAWHeaders} from "./OpenDAWHeaders"
 import {CommunityIndex, CommunityScript, CommunityScriptIndex, CommunityScriptTarget} from "./CommunityIndex"
 import {WclapIndex} from "./WclapIndex"
+import {RemoteIndexes} from "./RemoteIndexes"
 
 export class CommunityAPI {
     static readonly FileRoot = "https://assets.opendaw.studio/community"
@@ -28,7 +29,7 @@ export class CommunityAPI {
     private constructor() {}
 
     // the community WebCLAPs, built from source by the opendaw-commons CI, same format and naming as the cloud ones
-    wclaps(): Promise<WclapIndex> {return this.#wclaps().catch(() => WclapIndex.Empty)}
+    wclaps(): Promise<WclapIndex> {return RemoteIndexes.track("community WebCLAP plugins", this.#wclaps()).catch(() => WclapIndex.Empty)}
 
     loadWclap(uuid: string, progress: Progress.Handler = Progress.Empty, signal?: AbortSignal): Promise<ArrayBuffer> {
         return retryTransient(() => fetch(`${CommunityAPI.FileRoot}/wclaps/${uuid}.wclap`, {...OpenDAWHeaders, signal})
@@ -38,7 +39,7 @@ export class CommunityAPI {
     }
 
     // a missing or broken index is an empty catalogue, the editors work without it
-    scripts(): Promise<CommunityScriptIndex> {return this.#scripts().catch(() => CommunityIndex.EmptyScripts)}
+    scripts(): Promise<CommunityScriptIndex> {return RemoteIndexes.track("community scripts", this.#scripts()).catch(() => CommunityIndex.EmptyScripts)}
 
     async scriptsFor(target: CommunityScriptTarget): Promise<ReadonlyArray<CommunityScript>> {
         return (await this.scripts()).scripts.filter(entry => entry.target === target)

@@ -75,7 +75,7 @@ export namespace DeviceCatalog {
     // the openDAW library plus what was imported on this device
     export const loadSoundfonts = async (): Promise<ReadonlyArray<SoundfontSource>> => {
         const [cloud, stored] = await Promise.all([
-            OpenSoundfontAPI.get().all().catch((reason: unknown) => {
+            OpenSoundfontAPI.get().listed().catch((reason: unknown) => {
                 console.warn(reason)
                 return []
             }),
