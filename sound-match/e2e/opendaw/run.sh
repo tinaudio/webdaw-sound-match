@@ -51,6 +51,7 @@ if [ "$what" != unit ]; then
   check "roles: the two-file entry equals the dialog's match of the same files, names the roles, swaps them; the dialog's Clear" node "$here/roles.mjs"
   check "bundled sounds: listened to, and a reference and a control sound matched from the menu and from the dialog without a file; an upload beside one" node "$here/sounds.mjs"
   check "no WebGPU: the progress dialog says the model runs on the CPU and can take minutes; with WebGPU it does not" node "$here/no-webgpu.mjs"
+  check "preset download: the entry downloads one valid .fxp named after the device, and another match downloads other bytes" node "$here/preset.mjs"
   check "model choice: the chosen model runs, its files are fetched and the other's stay, both quick entries and a reloaded project follow it" node "$here/choice.mjs"
   # the browser's own file chooser needs a display of its own: a virtual X server and a window manager
   if command -v xvfb-run > /dev/null && command -v openbox > /dev/null && command -v xwininfo > /dev/null; then

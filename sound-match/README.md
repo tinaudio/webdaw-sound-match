@@ -50,6 +50,13 @@ The device's **Sound Match** menu, for a bundle that declares two audio inputs:
   **Listen to a bundled sound** plays one. The options dialog offers the same sounds under each audio row, beside
   **Choose…**, and its **Play** button plays the row's sound, bundled or the user's own. A bundled sound is fetched
   when it is first chosen.
+- **Download preset (.fxp)**: the device's current plugin state as a file desktop Surge XT opens, named after the
+  device. The plugin is asked to save first, so an edit made in its own window is in the file. A Surge `.fxp` is a
+  60-byte chunk header (`CcnK`, `FPCh`, the id `cjs3`, the patch's name, the length) and then exactly the state the
+  plugin saves, which begins with `sub3`; the row's `preset` in `synths.json` names the format. The entry is greyed
+  out, with the reason, while the plugin has saved no state. `e2e/opendaw/preset.mjs --out <directory>` keeps a
+  matched device's file, and `e2e/opendaw/preset.py` loads it in SurgePy and holds its parameters and its sound to
+  what the match predicted.
 - **Steering strength** in the options dialog is the bundle's `sketch_cfg`: the classifier-free guidance applied to the
   acoustic controls. Its row names 0 to 10 as its range (`advised` in `synths.json`); up to 200 is still taken, and
   a match can come out silent well above 10, sooner at few steps. **Reference strength** is `content_cfg`, the

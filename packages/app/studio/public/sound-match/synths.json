@@ -7,6 +7,7 @@
     "modelName": "Demo",
     "model": "model/",
     "clip": {"sampleRate": 44100, "frames": 176400},
+    "preset": {"kind": "fxp", "extension": ".fxp", "fxId": "cjs3", "fxVersion": 1, "stateMagic": "sub3"},
     "controls": {
       "steps": {"label": "Steps", "control": "int", "min": 1, "max": 20000},
       "content_cfg": {"label": "Reference strength", "control": "float", "min": 0, "max": 200, "hint": "Classifier-free guidance applied to the reference"},
@@ -33,6 +34,7 @@
     "modelName": "Cond mel",
     "model": "models/cond_mel/",
     "clip": {"sampleRate": 44100, "frames": 176400},
+    "preset": {"kind": "fxp", "extension": ".fxp", "fxId": "cjs3", "fxVersion": 1, "stateMagic": "sub3"},
     "controls": {
       "steps": {"label": "Steps", "control": "int", "min": 1, "max": 20000},
       "content_cfg": {"label": "Reference strength", "control": "float", "min": 0, "max": 200, "hint": "Classifier-free guidance applied to the reference"},
@@ -59,6 +61,7 @@
     "modelName": "Joint mel",
     "model": "models/joint_mel/",
     "clip": {"sampleRate": 44100, "frames": 176400},
+    "preset": {"kind": "fxp", "extension": ".fxp", "fxId": "cjs3", "fxVersion": 1, "stateMagic": "sub3"},
     "controls": {
       "steps": {"label": "Steps", "control": "int", "min": 1, "max": 20000},
       "content_cfg": {"label": "Reference strength", "control": "float", "min": 0, "max": 200, "hint": "Classifier-free guidance applied to the reference"},

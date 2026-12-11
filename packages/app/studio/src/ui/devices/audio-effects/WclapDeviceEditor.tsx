@@ -22,11 +22,12 @@ import {
     StringComparator,
     Terminable,
     Terminator,
-    UUID
+    UUID,
+    TimeSpan
 } from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {AnimationFrame, Events, Files, Html} from "@opendaw/lib-dom"
-import {Promises} from "@opendaw/lib-runtime"
+import {Promises, Wait} from "@opendaw/lib-runtime"
 import {Colors, IconSymbol, Pointers} from "@opendaw/studio-enums"
 import {PointerField} from "@opendaw/lib-box"
 import {WclapParameterBox} from "@opendaw/studio-boxes"
@@ -51,12 +52,15 @@ import {WclapNames} from "@/service/WclapNames"
 import {SoundMatch} from "@/service/SoundMatch"
 import {SoundMatchDialog} from "@/ui/devices/audio-effects/SoundMatchDialog"
 import {Roles} from "@/sound-match/Roles"
+import {PresetFile} from "@/sound-match/PresetFile"
 import {Verdict} from "@/sound-match/Verdict"
 import {WclapCatalog, WclapIndexFolder} from "@/opendaw-api"
 import {ParameterTree, WclapParameterTree} from "@/ui/devices/audio-effects/WclapParameterTree"
 import {populateSidechainMenu} from "@/ui/devices/SidechainButton"
 
 const className = Html.adoptStyleSheet(css, "WclapDeviceEditor")
+// the bridge answers a save request within a frame or two
+const PresetSaveWaitMs = 300
 
 // shared by every device's Sound Match menu, by bundle directory: the bundle's inputs, and the last match that gave each its own file
 const quick: { inputs: Map<string, ReadonlyArray<SoundMatch.Input>>, last: Map<string, Roles.Assignment<File>> } = {inputs: new Map(), last: new Map()}
@@ -489,6 +493,33 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
                         .setTriggerProcedure(() => chooseModel(synth)))))]
         }
     })
+    const savedState = (): Uint8Array => {
+        const bytes = adapter.box.pluginState.getValue()
+        return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    }
+    // the plugin is asked to save first, so an edit made in its own window a moment ago is in the file
+    const downloadPreset = async (format: PresetFile.Format): Promise<void> => {
+        engine.wclapSaveState(uuid)
+        await Wait.timeSpan(TimeSpan.millis(PresetSaveWaitMs))
+        const made = PresetFile.wrap(format, savedState(), adapter.box.label.getValue())
+        if (made.isEmpty()) {return warn(`No preset to download: ${PresetFile.refusal(format, savedState()).unwrapOrElse("unknown")}.`)}
+        const {name, bytes} = made.unwrap("made")
+        const saved = await Promises.tryCatch(Files.save(bytes.buffer, {
+            suggestedName: name, types: [{description: "Preset", accept: {"application/octet-stream": [format.extension]}}]
+        }))
+        if (saved.status === "rejected" && !Errors.isAbort(saved.error)) {warn(`Could not save ${name}: ${SoundMatch.explain(saved.error)}`)}
+    }
+    // only for a synth whose row names a preset file; greyed out, with the reason, while there is no state to write
+    const presetItems = (): ReadonlyArray<MenuItem> => heldSynth().flatMap(synth => synth.preset).match({
+        none: () => [],
+        some: format => {
+            const reason = PresetFile.refusal(format, savedState())
+            return [MenuItem.default({
+                label: `Download preset (${format.extension})${reason.mapOr(why => `: ${why}`, "")}`,
+                separatorBefore: true, selectable: reason.isEmpty()
+            }).setTriggerProcedure(() => {downloadPreset(format)})]
+        }
+    })
     const soundMatchMenu = MenuItem.root().setRuntimeChildrenProcedure(parent => parent.addMenuItem(
         ...auditionItems(),
         MenuItem.default({label: "Match an audio file...", separatorBefore: SoundMatch.auditionOf(uuidString).nonEmpty()})
@@ -497,6 +528,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         ...bundledItems(),
         MenuItem.default({label: "Match with options...", separatorBefore: true}).setTriggerProcedure(openOptions),
         ...modelItems(),
+        ...presetItems(),
         MenuItem.default({label: "Listening examples", separatorBefore: true})
             .setTriggerProcedure(() => {window.open("/examples/", "_blank")})
     ))

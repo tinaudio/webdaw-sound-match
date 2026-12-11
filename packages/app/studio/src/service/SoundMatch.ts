@@ -4,6 +4,7 @@ import {Files} from "@opendaw/lib-dom"
 import {WclapInstrumentBox} from "@opendaw/studio-boxes"
 import {InstrumentFactories, MetaData, ProjectQueries, WclapInstrumentBoxAdapter} from "@opendaw/studio-adapters"
 import {Project, WclapBundles, WclapStorage, Workers} from "@opendaw/studio-core"
+import {PresetFile} from "@/sound-match/PresetFile"
 
 // Runs a v2 inference bundle against the plugin it names.
 // The worker runs the bundle's graphs and renders the events they return with the plugin on the track.
@@ -27,6 +28,8 @@ export namespace SoundMatch {
         clip: Clip
         // how the dialog shows the bundle's value inputs, by input name: captions and ranges are host policy too
         controls: Readonly<Record<string, Presentation>>
+        // the file the plugin's desktop build opens as a preset, None when the row names none
+        preset: Option<PresetFile.Format>
     }
     export type Clip = { sampleRate: number, frames: number }
     // `advised` is the largest value the dialog names as its range; up to `max` is still taken. `hint` is the label's tooltip
@@ -219,6 +222,18 @@ export namespace SoundMatch {
     }
     const controlsOf = (source: unknown): Readonly<Record<string, Presentation>> => Object.fromEntries(
         Object.entries(Object(source ?? {})).map(([name, shown]) => [name, presentationOf(shown)]))
+    const presetOf = (source: unknown): Option<PresetFile.Format> => {
+        if (!isDefined(source)) {return Option.None}
+        const kind = field(source, "kind", Registry)
+        const version: unknown = Reflect.get(Object(source), "fxVersion")
+        const extension = field(source, "extension", Registry)
+        if (kind !== "fxp" || typeof version !== "number" || !PresetFile.isExtension(extension)) {
+            return panic(`${Registry} has a preset the studio cannot write (${kind}, ${extension})`)
+        }
+        return Option.wrap({
+            kind, extension, fxId: field(source, "fxId", Registry), fxVersion: version, stateMagic: field(source, "stateMagic", Registry)
+        })
+    }
     const registry: { loading?: Promise<ReadonlyArray<Synth>>, synths: ReadonlyArray<Synth> } = {synths: Arrays.empty()}
     const readRegistry = async (): Promise<ReadonlyArray<Synth>> => {
         const response = await fetch(`${Root}/${Registry}`)
@@ -229,7 +244,8 @@ export namespace SoundMatch {
             name: field(row, "name", Registry), clapId: field(row, "clapId", Registry),
             modelId: field(row, "modelId", Registry), modelName: field(row, "modelName", Registry),
             plugin: field(row, "plugin", Registry), model: field(row, "model", Registry),
-            clip: clipOf(Reflect.get(Object(row), "clip")), controls: controlsOf(Reflect.get(Object(row), "controls"))
+            clip: clipOf(Reflect.get(Object(row), "clip")), controls: controlsOf(Reflect.get(Object(row), "controls")),
+            preset: presetOf(Reflect.get(Object(row), "preset"))
         }))
         const keys = registry.synths.map(({clapId, modelId}) => `${clapId}/${modelId}`)
         if (new Set(keys).size !== keys.length) {return panic(`${Registry} names a model twice for one plugin`)}
