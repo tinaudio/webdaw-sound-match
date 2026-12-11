@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The static tree Cloudflare Pages serves: the built studio, the pinned model bundle, the pinned plugin archive.
 #   sound-match/deploy/tree.sh <plugin archive> <tree> <pull request number>
+# The listening-examples page goes to /examples/ (examples.sh install: the release examples.pin names).
 # Before: npm ci && npx turbo build --filter=@opendaw/app-studio, on a checkout with nothing uncommitted or untracked.
 # /version.json in the tree says what the site is: the commit, the pull request, the model release and the plugin
 # archive. The two binaries are not in the repository; version.json names each by digest and by what produces it.
@@ -51,6 +52,8 @@ cp "$root/LICENSE" "$tree/licenses/openDAW-AGPL-3.0.txt"
 cp "$here/../surge-xt-webclap/port/LICENSE" "$tree/licenses/surge-xt-GPL-3.0.txt"
 cp "$root"/licenses/* "$tree/licenses/"
 cp "$here/_headers" "$tree/_headers"
+# the listening-examples page beside the studio: a directory of its own, so Pages serves it and not the studio
+"$here/../examples.sh" install "$tree/examples" > /dev/null
 cat > "$tree/version.json" <<JSON
 {
   "commit": "$commit",

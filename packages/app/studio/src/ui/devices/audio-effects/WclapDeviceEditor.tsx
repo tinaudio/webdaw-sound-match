@@ -496,7 +496,9 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         ...roleItems(),
         ...bundledItems(),
         MenuItem.default({label: "Match with options...", separatorBefore: true}).setTriggerProcedure(openOptions),
-        ...modelItems()
+        ...modelItems(),
+        MenuItem.default({label: "Listening examples", separatorBefore: true})
+            .setTriggerProcedure(() => {window.open("/examples/", "_blank")})
     ))
     // an instrument that holds no plugin offers each synth's plugin in one click; the download shows on the device
     const loadSoundMatchGroup: HTMLElement = <div className="group hidden"/>

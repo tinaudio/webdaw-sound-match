@@ -1,0 +1,6 @@
+# The data of the listening-examples page: one archive in a release of this repository, by its SHA-256.
+# Written by examples.sh publish; never edited to an old tag.
+tag=sound-match-examples-v4
+file=examples-data.tgz
+sha256=de3a90f26fd4f5d10dbb3d15bb541dbd0870e337b7633d571a807d43decbfd67
+bytes=4508350

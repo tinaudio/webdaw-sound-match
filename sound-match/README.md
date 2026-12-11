@@ -12,6 +12,7 @@ The host follows the v2 bundle contract; `../packages/app/studio/public/sound-ma
 | `surge-xt-webclap/` | Builds Surge XT 1.3.4 with its editor as the WCLAP bundle the feature loads |
 | `bundle/` | The model bundles: `fetch.mjs` downloads and verifies the release a pin names. `bundle.pin` is the first model's; every other model of the registry has `models/<modelId>.pin`, and `models.mjs` holds the registry and the pins to each other |
 | `e2e/opendaw/` | The browser checks and their runner, `run.sh` |
+| `examples/`, `examples.sh`, `examples.pin` | The listening-examples page the site serves at `/examples/`: its style sheets, script, fonts and figure. Its data (`index.html`, `data/manifest.json`, `audio/`) is made by the steering evaluation of `tinaudio/steerable-synth-setter` and is the release `examples.pin` names; `examples.sh publish` releases a new run, `examples.sh install` assembles the page |
 | `e2e/settings/` | The dialog's settings, the studio against Python on the same feeds: `run.sh` |
 | `../packages/app/studio/src/service/SoundMatch.ts` | The service: the synth registry, the start project, the plugin and model downloads, run a match, apply it |
 | `../packages/app/studio/public/sound-match/synths.json` | The registry: the one place a synth or a model is named. One row for each model of Surge XT 1.3.4 |

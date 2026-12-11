@@ -1,0 +1,164 @@
+#demo-root.demo-host-loaded {
+  display: block;
+  min-height: 0;
+  padding: 1.5rem;
+  border: 1px solid #dee2e6;
+  background: #fff;
+  text-align: left;
+}
+
+.poster-evaluator {
+  color: inherit;
+  font: inherit;
+}
+
+.poster-evaluator fieldset,
+.poster-evaluator .comparison-card {
+  min-width: 0;
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid #ced4da;
+  border-radius: 0.25rem;
+}
+
+/* A legend sits on the border, so the box needs little padding above its first control. */
+.poster-evaluator fieldset {
+  padding-top: 0.25rem;
+}
+
+.poster-evaluator fieldset fieldset {
+  margin: 0.5rem 0;
+}
+
+.poster-evaluator legend {
+  width: auto;
+  padding: 0 0.4rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.poster-evaluator label {
+  display: block;
+  margin: 0.5rem 0;
+}
+
+.poster-evaluator input,
+.poster-evaluator select,
+.poster-evaluator button {
+  max-width: 100%;
+  margin-left: 0.35rem;
+  font: inherit;
+}
+
+.poster-evaluator audio,
+.poster-evaluator canvas {
+  display: block;
+  width: 100%;
+  margin: 0.75rem 0;
+}
+
+.poster-evaluator canvas {
+  height: 160px;
+  image-rendering: pixelated;
+}
+
+.poster-evaluator .comparison-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 1rem;
+}
+
+.poster-evaluator .comparison-card {
+  margin-bottom: 0;
+}
+
+.poster-evaluator .comparison-card h3 {
+  margin-top: 0;
+}
+
+/* Table typography from the supplied DAFx26-Karplus reference. */
+.audio-heading {
+  font-size: 1.05rem;
+  margin: 1.4rem 0 0.6rem;
+}
+
+.results-table {
+  border-collapse: collapse;
+  line-height: 1.6;
+  margin: 1rem auto 0.4rem;
+  width: auto;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.results-table th,
+.results-table td {
+  border: none;
+  padding: 4px 15px;
+  text-align: center;
+  font-size: 0.95rem;
+  background: none;
+}
+
+.results-table thead tr:first-child th {
+  border-top: 2px solid #222;
+  padding-top: 7px;
+}
+
+.results-table thead tr:last-child th {
+  border-bottom: 1.3px solid #222;
+  padding-bottom: 7px;
+}
+
+.results-table tbody tr:last-child td {
+  border-bottom: 2px solid #222;
+}
+
+/* Alternating row shading from the mod_discovery template. */
+.results-table tbody tr:nth-child(even) td {
+  background-color: #eeeeee;
+}
+
+.results-table td:first-child,
+.results-table th:first-child {
+  text-align: left;
+  font-weight: 400;
+}
+
+.results-caption {
+  max-width: 1000px;
+  margin: 0.3rem auto 2.5rem;
+  text-align: justify;
+  font-size: 0.85rem;
+  color: #555;
+}
+
+.listening-table {
+  width: 100%;
+  min-width: 1080px;
+  table-layout: fixed;
+}
+
+.listening-table td {
+  vertical-align: middle;
+}
+
+.listening-table audio {
+  display: block;
+  width: 220px;
+  height: 34px;
+}
+
+.listening-provenance summary {
+  cursor: pointer;
+}
+
+.listening-provenance code {
+  color: inherit;
+}
+
+@media (max-width: 760px) {
+  #demo-root.demo-host-loaded {
+    padding: 1rem;
+  }
+}

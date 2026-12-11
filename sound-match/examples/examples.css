@@ -1,0 +1,157 @@
+/* Step-1 rules kept for the approved results table, metric definitions and figure; everything else is the poster's CSS. */
+.table-wrap {
+  overflow-x: auto;
+}
+
+.metric-defs {
+  max-width: 760px;
+  margin: 1.5rem auto 2.5rem;
+  font-size: 0.85rem;
+  color: #555;
+}
+
+.metric-defs p {
+  margin-bottom: 0.6rem;
+}
+
+.fig-scroll {
+  overflow-x: auto;
+}
+
+@media (max-width: 575px) {
+  .fig-scroll img {
+    width: 880px;
+    max-width: none !important;
+  }
+  #results .results-table th,
+  #results .results-table td {
+    padding: 4px 6px;
+    font-size: 0.8rem;
+  }
+}
+
+/* The checkpoint URI is one long word; let it wrap so the caption fits a phone. */
+#table-caption {
+  overflow-wrap: anywhere;
+}
+
+/* Metrics figure: one small panel per measure, two across, stacked on a phone. */
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem 1.5rem;
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+.metric-panel {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+.mp-title {
+  font-size: 12px;
+  font-weight: 600;
+  fill: #212529;
+}
+
+.mp-tick,
+.mp-axis {
+  font-size: 10px;
+  fill: #6c757d;
+}
+
+.mp-grid {
+  stroke: #e9ecef;
+  stroke-width: 1;
+}
+
+.mp-anchor {
+  stroke: #adb5bd;
+  stroke-width: 1.2;
+}
+
+.mp-line {
+  fill: none;
+  stroke-width: 2;
+}
+
+.metrics-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.3rem 1.2rem;
+  margin: 0 auto 0.6rem;
+  font-size: 0.85rem;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.legend-line {
+  display: inline-block;
+  width: 22px;
+  border-top: 2.5px solid;
+}
+
+.legend-dash {
+  border-top: 1.5px dashed #adb5bd;
+}
+
+.legend-dot {
+  border-top: 1.5px dotted #adb5bd;
+}
+
+/* Listening examples: three players across, the poster's own player at its full cell width. */
+.examples-table td {
+  min-width: 220px;
+}
+
+.examples-table td:first-child {
+  min-width: 150px;
+}
+
+/* Architecture diagrams kept compact. */
+.arch-figure img {
+  max-width: 760px;
+}
+
+@media (max-width: 575px) {
+  .metrics-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The two variant diagrams side by side at half width under the full-size three-control one. */
+.arch-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+}
+
+.arch-half img {
+  width: 100%;
+  height: auto;
+}
+
+@media (max-width: 575px) {
+  .arch-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .arch-half .fig-scroll img {
+    width: 880px;
+    max-width: none !important;
+  }
+}
+
+/* An entry that is the same at every strength: one player, with the note beside it. */
+.constant-cell {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}

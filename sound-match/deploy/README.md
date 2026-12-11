@@ -10,6 +10,7 @@ sound-match/deploy/deploy.sh <tree> "sm-$(openssl rand -hex 10)"  # CLOUDFLARE_A
 STUDIO_URL=https://<project>.pages.dev node sound-match/deploy/check.mjs
 STUDIO_URL=https://<project>.pages.dev SM_BACKEND=wasm SM_STEPS=5 node sound-match/deploy/check.mjs
 STUDIO_URL=https://<project>.pages.dev node sound-match/deploy/sessions.mjs   # two sessions of one profile: the second fetches no model file
+STUDIO_URL=https://<project>.pages.dev node sound-match/deploy/examples.mjs   # the listening-examples page at /examples/
 ```
 
 - The model is the release `bundle/bundle.pin` names, verified by `bundle/fetch.mjs`.
