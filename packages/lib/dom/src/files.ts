@@ -62,6 +62,9 @@ export namespace Files {
 
     const pendingOpen = new MutableObservableOption<Promise<ReadonlyArray<File>>>()
 
+    // true while a picker opened by `open` has not answered: it may be hidden behind the window
+    export const isOpen = (): boolean => pendingOpen.nonEmpty()
+
     // browsers allow one native picker at a time; a re-entrant call is an abort, not an error
     export const open = (options?: OpenFilePickerOptions): Promise<ReadonlyArray<File>> => {
         if (pendingOpen.nonEmpty()) {return Promise.reject(Errors.AbortError)}

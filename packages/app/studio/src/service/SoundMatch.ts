@@ -1,5 +1,6 @@
-import {Arrays, asInstanceOf, Exec, isDefined, isInstanceOf, isNotNull, Option, Optional, panic, Procedure, Provider, Strings, Terminable, Terminator, tryCatch, UUID} from "@opendaw/lib-std"
+import {Arrays, asInstanceOf, Errors, Exec, isDefined, isInstanceOf, isNotNull, Option, Optional, panic, Procedure, Provider, Strings, Terminable, Terminator, tryCatch, UUID} from "@opendaw/lib-std"
 import {BoxEditing, EditingCheckpoint} from "@opendaw/lib-box"
+import {Files} from "@opendaw/lib-dom"
 import {WclapInstrumentBox} from "@opendaw/studio-boxes"
 import {InstrumentFactories, ProjectQueries, WclapInstrumentBoxAdapter} from "@opendaw/studio-adapters"
 import {Project, WclapBundles, WclapStorage, Workers} from "@opendaw/studio-core"
@@ -501,6 +502,23 @@ export namespace SoundMatch {
         const known = sounds.get(file) ?? decodeSound(file)
         sounds.set(file, known)
         return known
+    }
+
+    const SoundFiles: Array<`.${string}`> = [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aif", ".aiff"]
+    export const ChooserStillOpen = "A file chooser is already open; it may be behind this window. Close it, then choose again."
+
+    // The browser's file chooser for sounds. Empty when the user closed it; when it did not come up, `report` hears
+    // why: a chooser that silently fails to open looks like a dead button.
+    export const chooseSounds = async (description: string, multiple: boolean,
+                                       report: Procedure<string>): Promise<ReadonlyArray<File>> => {
+        if (Files.isOpen()) {
+            report(ChooserStillOpen)
+            return []
+        }
+        return Files.open({types: [{description, accept: {"audio/*": SoundFiles}}], multiple}).catch((reason: unknown) => {
+            if (!Errors.isAbort(reason)) {report(`The file chooser did not open (${explain(reason)}).`)}
+            return []
+        })
     }
 
     const Sentences: Readonly<Record<string, string>> = {

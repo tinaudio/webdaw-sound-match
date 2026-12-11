@@ -1,6 +1,6 @@
 import css from "./SoundMatchDialog.sass?inline"
 import {createElement} from "@opendaw/lib-jsx"
-import {Files, Html} from "@opendaw/lib-dom"
+import {Html} from "@opendaw/lib-dom"
 import {clamp, DefaultObservableValue, isDefined, Procedure, StringMapping, Terminator} from "@opendaw/lib-std"
 import {Checkbox} from "@/ui/components/Checkbox"
 import {Icon} from "@/ui/components/Icon"
@@ -19,8 +19,6 @@ export type Choice = { settings: SoundMatch.Settings, sourceName: string, note: 
 
 // One row per input the bundle declares: a file for an audio input, a control for a value input, one seed for the
 // noise inputs. The backend and thread count are the host's own settings.
-const AudioTypes: Array<FilePickerAcceptType> =
-    [{description: "Audio", accept: {"audio/*": [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aif", ".aiff"]}}]
 
 // How a value input is shown. The manifest gives it a name and a default only, so its caption and range come from
 // the synth's row (`controls`, by input name); an input the row does not list gets its name and a number field
@@ -118,7 +116,7 @@ const open = async (synth: SoundMatch.Synth, onMatch: Procedure<Choice>): Promis
             })
         }
         const choose = async (): Promise<void> => {
-            const chosen = await Files.open({types: AudioTypes, multiple: false}).catch(() => [])
+            const chosen = await SoundMatch.chooseSounds("Audio", false, message => {error.textContent = message})
             if (chosen.length > 0) {take(chosen[0])}
         }
         const element: HTMLElement = row(name, name,

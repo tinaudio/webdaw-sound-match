@@ -23,6 +23,15 @@ describe("Files.open re-entry", () => {
         resolve([{getFile: () => Promise.resolve(file)}])
         expect(await first).toEqual([file])
     })
+    it("says a picker is open until it answers", async () => {
+        const {resolve} = stubPicker()
+        expect(Files.isOpen()).toBe(false)
+        const first = Files.open()
+        expect(Files.isOpen()).toBe(true)
+        resolve([])
+        await first
+        expect(Files.isOpen()).toBe(false)
+    })
     it("accepts a new call once the previous picker resolved", async () => {
         const {resolve, showOpenFilePicker} = stubPicker()
         const first = Files.open()

@@ -319,10 +319,8 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         })
     }
     const soundMatch = async (): Promise<void> => {
-        const files = await Files.open({
-            types: [{description: "Target sound", accept: {"audio/*": [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aif", ".aiff"]}}],
-            multiple: false
-        }).catch(() => [])
+        const files = await SoundMatch.chooseSounds("Target sound", false,
+            message => RuntimeNotifier.notify({message, icon: "Warning"}))
         if (files.length === 0) {return}
         const read = await Promises.tryCatch(SoundMatch.readSound(files[0]))
         if (read.status === "rejected") {

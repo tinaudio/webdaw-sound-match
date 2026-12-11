@@ -206,20 +206,24 @@ export const guard = (browser, title) => async (error) => {
 export const GpuArgs = process.env.WEBGPU_ARGS?.split(' ').filter(Boolean) ?? ['--enable-unsafe-webgpu', '--use-angle=vulkan', '--enable-features=Vulkan'];
 
 // gpu (the default when Backend is webgpu) launches with GpuArgs and leaves navigator.gpu in place; otherwise the pages get no WebGPU.
-export const launch = async ({ headed = process.env.HEADED === '1', storage, gpu = Backend === 'webgpu' } = {}) => {
+// runSteps cuts every run to that many steps, for a check of an entry that sends the bundle's own count.
+// realPicker leaves the browser's own file chooser in place (chooser.mjs drives it); it needs a headed browser, and
+// the portal off so the chooser is a window of the browser's display.
+export const launch = async ({ headed = process.env.HEADED === '1', storage, gpu = Backend === 'webgpu', realPicker = false, runSteps = null } = {}) => {
   const made = await provenance();
   console.log(`bundle: ${made.source}, manifest ${made.manifestSha256}; plugin ${made.pluginSha256}`);
   if (headed && !process.env.DISPLAY) throw new Error('HEADED=1 needs a display (run through e2e/opendaw/run.sh or xvfb-run)');
   const browser = await chromium.launch({
     headless: !headed,
+    ...(realPicker ? { env: { ...process.env, DBUS_SESSION_BUS_ADDRESS: 'disabled:', GTK_USE_PORTAL: '0' } } : {}),
     args: ['--autoplay-policy=no-user-gesture-required', ...(headed ? ['--window-size=1640,1100'] : []), ...(gpu ? GpuArgs : [])],
   });
   const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, ...(storage ? { storageState: storage } : {}) });
-  const page = await newPage(context, { gpu });
+  const page = await newPage(context, { gpu, realPicker, runSteps });
   return { browser, context, page, headed, gpu, made };
 };
 
-export const newPage = async (context, { gpu = Backend === 'webgpu' } = {}) => {
+export const newPage = async (context, { gpu = Backend === 'webgpu', realPicker = false, runSteps = null } = {}) => {
   const page = await context.newPage();
   page.errors = [];
   page.on('pageerror', (error) => { page.errors.push(error.message); console.log('[pageerror]', error.message.slice(0, 300)); });
@@ -233,13 +237,21 @@ export const newPage = async (context, { gpu = Backend === 'webgpu' } = {}) => {
   await page.route(/https:\/\/(api|assets)\.opendaw\.studio\/.*/, (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: '[]', headers: { 'access-control-allow-origin': '*' },
   }));
-  await page.addInitScript(({ keepGpu, threads }) => {
+  await page.addInitScript(({ keepGpu, threads, realPicker, runSteps }) => {
     // the app's "auto" backend takes any adapter, and without GpuArgs that is none or SwiftShader, far slower than WASM
     if (!keepGpu) Object.defineProperty(navigator, 'gpu', { value: undefined });
     performance.setResourceTimingBufferSize(100000);
     // each open takes the next name of window.__pickerQueue, reference.wav when it is empty
     window.__pickerQueue = [];
-    window.showOpenFilePicker = async () => {
+    // the real chooser is only watched: each call, whether a user gesture was live, and how it ended
+    window.__pickerCalls = [];
+    const nativePicker = window.showOpenFilePicker;
+    window.showOpenFilePicker = realPicker ? (...options) => {
+      const call = { active: navigator.userActivation.isActive };
+      window.__pickerCalls.push(call);
+      return nativePicker.apply(window, options).then((handles) => { call.files = handles.map(({ name }) => name); return handles; },
+        (error) => { call.error = `${error.name}: ${error.message}`; throw error; });
+    } : async () => {
       const name = window.__pickerQueue.shift() ?? 'reference.wav';
       return [{ getFile: async () => new File([await (await fetch(`/e2e-fixture/${name}`)).arrayBuffer()], name) }];
     };
@@ -297,12 +309,13 @@ export const newPage = async (context, { gpu = Backend === 'webgpu' } = {}) => {
         this.__log?.posted.push({ type: message?.type, at: performance.now() });
         // SM_THREADS: the load names ORT's thread count, as the worker's `load` message allows; the UI itself never does
         if (this.__log && threads && message?.type === 'load') message = { ...message, threads };
+        if (this.__log && runSteps !== null && message?.type === 'run' && message.feeds.steps !== undefined) message = { ...message, feeds: { ...message.feeds, steps: [runSteps] } };
         // what a run was fed, by input name, for the dataset of the run
         if (this.__log && message?.type === 'run') window.__runs.push({ feeds: message.feeds, backend: message.backend, url: this.__url });
         return super.postMessage(message, ...rest);
       }
     };
-  }, { keepGpu: gpu, threads: process.env.SM_THREADS ? Number(process.env.SM_THREADS) : null });
+  }, { keepGpu: gpu, threads: process.env.SM_THREADS ? Number(process.env.SM_THREADS) : null, realPicker, runSteps });
   return page;
 };
 

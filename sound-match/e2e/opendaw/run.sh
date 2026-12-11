@@ -46,6 +46,12 @@ if [ "$what" != unit ]; then
   check "undo: one step removes the matched device, one redo brings it back" node "$here/undo.mjs"
   check "cancel: the worker is ended, nothing is created, the next match runs" node "$here/cancel.mjs"
   check "worker death: a failure notice, nothing created, the next match runs" node "$here/worker-death.mjs"
+  # the browser's own file chooser needs a display of its own: a virtual X server and a window manager
+  if command -v xvfb-run > /dev/null && command -v openbox > /dev/null && command -v xwininfo > /dev/null; then
+    check "file chooser: the browser's own comes up after every match, dismissal and cancel, or says why not" "$here/picker.sh"
+  else
+    echo; echo "=== file chooser: NOT RUN (needs xvfb-run, openbox and xwininfo) ==="
+  fi
 fi
 # every sample of the real matches of this run, failures included, in one zip
 if [ "$what" != unit ] && [ -n "${SAMPLES_ZIP:-}" ] && [ -d "$here/out/samples" ]; then
