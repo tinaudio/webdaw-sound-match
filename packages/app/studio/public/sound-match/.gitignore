@@ -1,0 +1,4 @@
+# the plugin bundle, built by sound-match/surge-xt-webclap/build.sh
+/plugin-ui/
+# a v2 bundle written by synth-setter-export: about 270 MB, never committed
+/model/

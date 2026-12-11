@@ -115,7 +115,8 @@ type Loaded = {
     logCount: number
 }
 
-type PendingNote = { on: boolean, key: number, velocity: number }
+// channel, port and noteId default to the engine's own constants: 0, 0 and -1
+type PendingNote = { on: boolean, key: number, velocity: number, channel?: number, port?: number, noteId?: number }
 // a slot's sample as the engine delivered it, and the plugin instance that has it already
 type SampleSlot = { handle: number, present: boolean, delivered: Nullable<Loaded> }
 // the engine's resolution of a sample handle (Route F), attached once the engine exists
@@ -197,6 +198,9 @@ export class WclapBridges {
                 this.#process(handle, in0 >>> 0, in1 >>> 0, out0 >>> 0, out1 >>> 0, frames, bpm, position, flags),
             host_wclap_input: (handle, index, left, right, frames) => this.#input(handle, index, left >>> 0, right >>> 0, frames),
             host_wclap_note: (handle, on, key, velocity) => this.#note(handle, on !== 0, key, velocity),
+            // not an engine import: a host that writes every field of a note event itself (Sound Match)
+            host_wclap_note_event: (handle, on, key, velocity, channel, port, noteId) =>
+                this.#note(handle, on !== 0, key, velocity, channel, port, noteId),
             host_wclap_process_notes: (handle, serial, inPtr, inCount, outPtr, outMax, frames, bpm, position, flags) =>
                 this.#processNotes(handle, serial >>> 0, inPtr >>> 0, inCount, outPtr >>> 0, outMax, frames, bpm, position, flags),
             host_wclap_param: (handle, id, kind, value, modulation) => this.#param(handle, id >>> 0, kind, value, modulation), // u32 arrives signed
@@ -541,6 +545,7 @@ export class WclapBridges {
                 clapId: this.#cstr(memory, this.#u32(memory, descriptor + ClapAbi.PluginDescriptor.ID)),
                 name: this.#cstr(memory, this.#u32(memory, descriptor + ClapAbi.PluginDescriptor.NAME)),
                 vendor: this.#cstr(memory, this.#u32(memory, descriptor + ClapAbi.PluginDescriptor.VENDOR)),
+                version: this.#cstr(memory, this.#u32(memory, descriptor + ClapAbi.PluginDescriptor.VERSION)),
                 features: this.#cstrList(memory, this.#u32(memory, descriptor + ClapAbi.PluginDescriptor.FEATURES))
             }
         })
@@ -1215,11 +1220,11 @@ export class WclapBridges {
         view.setUint32(ptr + 4, Math.floor(value / 4294967296) >>> 0, true)
     }
 
-    #note(handle: number, on: boolean, key: number, velocity: number): void {
+    #note(handle: number, on: boolean, key: number, velocity: number, channel?: number, port?: number, noteId?: number): void {
         const plugin = this.#plugins.get(handle)
         if (!isDefined(plugin) || isNull(plugin.loaded)) {return}
         const notes = plugin.loaded.pendingNotes
-        if (notes.length < MAX_NOTE_EVENTS) {notes.push({on, key, velocity})}
+        if (notes.length < MAX_NOTE_EVENTS) {notes.push({on, key, velocity, channel, port, noteId})}
     }
 
     // The last host value per id wins per chunk, kept before the plugin is up for its first process call
@@ -1287,16 +1292,16 @@ export class WclapBridges {
     }
 
     #writeNotes(loaded: Loaded, view: DataView, state: { count: number }): void {
-        for (const {on, key, velocity} of loaded.pendingNotes) {
+        for (const {on, key, velocity, channel, port, noteId} of loaded.pendingNotes) {
             const ptr = loaded.eventsPtr + state.count++ * EVENT_SLOT_SIZE
             view.setUint32(ptr, NOTE_EVENT_SIZE, true)
             view.setUint32(ptr + ClapAbi.EventHeader.TIME, 0, true)
             view.setUint16(ptr + ClapAbi.EventHeader.SPACE_ID, 0, true)
             view.setUint16(ptr + ClapAbi.EventHeader.TYPE, on ? ClapAbi.EventType.NOTE_ON : ClapAbi.EventType.NOTE_OFF, true)
             view.setUint32(ptr + ClapAbi.EventHeader.FLAGS, 0, true)
-            view.setInt32(ptr + ClapAbi.NoteEvent.NOTE_ID, -1, true)
-            view.setInt16(ptr + ClapAbi.NoteEvent.PORT_INDEX, 0, true)
-            view.setInt16(ptr + ClapAbi.NoteEvent.CHANNEL, 0, true)
+            view.setInt32(ptr + ClapAbi.NoteEvent.NOTE_ID, noteId ?? -1, true)
+            view.setInt16(ptr + ClapAbi.NoteEvent.PORT_INDEX, port ?? 0, true)
+            view.setInt16(ptr + ClapAbi.NoteEvent.CHANNEL, channel ?? 0, true)
             view.setInt16(ptr + ClapAbi.NoteEvent.KEY, key, true)
             view.setFloat64(ptr + ClapAbi.NoteEvent.VELOCITY, velocity, true)
         }

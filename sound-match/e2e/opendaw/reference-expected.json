@@ -1,0 +1,557 @@
+{
+ "settings": {
+  "mode": "both",
+  "contentCfg": 2,
+  "sketchCfg": 2,
+  "steps": 200,
+  "seed": 17
+ },
+ "patch": {
+  "synth": {
+   "a_amp_eg_attack": 0.5660613536834717,
+   "a_amp_eg_decay": 0.30382472336292266,
+   "a_amp_eg_release": 0.12496055155992508,
+   "a_amp_eg_sustain": 0.033876240253448486,
+   "a_filter_1_cutoff": 0.8140236139297485,
+   "a_filter_1_feg_mod_amount": 0.44591938331723213,
+   "a_filter_1_resonance": 0.017880797386169434,
+   "a_filter_2_cutoff": 0.4691827390342951,
+   "a_filter_2_feg_mod_amount": 0.725787028670311,
+   "a_filter_2_resonance": 0.047336578369140625,
+   "a_filter_eg_attack": 0.31095441184937955,
+   "a_filter_eg_decay": 0.32724001541733744,
+   "a_filter_eg_release": 0.6411706349253654,
+   "a_filter_eg_sustain": 0.9541248083114624,
+   "a_highpass": 0,
+   "a_noise_volume": 0.627728283405304,
+   "a_osc_1_pitch": 0.2894400358200073,
+   "a_osc_1_sawtooth": 0.5604748353362083,
+   "a_osc_1_width": 0.3302373141050339,
+   "a_osc_1_sync": 0.2904573529958725,
+   "a_osc_1_volume": 0.1900782287120819,
+   "a_osc_1_pulse": 0.2659175843000412,
+   "a_osc_1_triangle": 0.192484050989151,
+   "a_osc_2_pitch": 0.5055038151331246,
+   "a_osc_2_sawtooth": 1,
+   "a_osc_2_width": 0.8311354517936707,
+   "a_osc_2_sync": 0.942175418138504,
+   "a_osc_2_volume": 0.6469956487417221,
+   "a_osc_2_pulse": 0.21330922842025757,
+   "a_osc_2_triangle": 0.16137611865997314,
+   "a_osc_3_pitch": 0.6057578474283218,
+   "a_osc_3_sawtooth": 0.5879465192556381,
+   "a_osc_3_width": 0.7284629642963409,
+   "a_osc_3_sync": 0.16226062178611755,
+   "a_osc_3_volume": 0.7203493714332581,
+   "a_osc_3_pulse": 0.3053101897239685,
+   "a_osc_3_triangle": 0.8621654212474823,
+   "a_lfo_1_amplitude": 0.5527829751372337,
+   "a_lfo_1_attack": 0.2585927510261536,
+   "a_lfo_1_decay": 0.6172584888339043,
+   "a_lfo_1_deform": 0.548741739243269,
+   "a_lfo_1_hold": 0.08531643450260162,
+   "a_lfo_1_phase": 0.3766835555434227,
+   "a_lfo_1_rate": 0.04093232750892639,
+   "a_lfo_1_release": 0.62361119389534,
+   "a_lfo_1_sustain": 0.08932816982269287,
+   "a_lfo_2_amplitude": 0,
+   "a_lfo_2_attack": 0.4452387759834528,
+   "a_lfo_2_decay": 0.46776506498456,
+   "a_lfo_2_deform": 0.9780597984790802,
+   "a_lfo_2_hold": 0.18954122692346573,
+   "a_lfo_2_phase": 0.30743083357810974,
+   "a_lfo_2_rate": 0.726159080862999,
+   "a_lfo_2_release": 0.5739025555551053,
+   "a_lfo_2_sustain": 0.8613167405128479,
+   "a_lfo_3_amplitude": 0,
+   "a_lfo_3_attack": 0.5469831132888794,
+   "a_lfo_3_decay": 0.13841605603694915,
+   "a_lfo_3_deform": 0.6299416422843933,
+   "a_lfo_3_hold": 0,
+   "a_lfo_3_phase": 0.4859886644408107,
+   "a_lfo_3_rate": 0.6059183031320572,
+   "a_lfo_3_release": 0.12893549859523773,
+   "a_lfo_3_sustain": 0.002243608236312866,
+   "a_lfo_4_amplitude": 0,
+   "a_lfo_4_attack": 0.7231705173850059,
+   "a_lfo_4_decay": 0.2774216178059578,
+   "a_lfo_4_deform": 0.2741953879594803,
+   "a_lfo_4_hold": 0.21409532591700553,
+   "a_lfo_4_phase": 0.17620179057121277,
+   "a_lfo_4_rate": 0.4614076651632786,
+   "a_lfo_4_release": 0.20144703283905985,
+   "a_lfo_4_sustain": 0.876373678445816,
+   "a_lfo_5_amplitude": 0.6971191316843033,
+   "a_lfo_5_attack": 0.14265765637159347,
+   "a_lfo_5_decay": 0.3421571907401085,
+   "a_lfo_5_deform": 0.813364565372467,
+   "a_lfo_5_hold": 0.4586155867576599,
+   "a_lfo_5_phase": 0.6403727382421494,
+   "a_lfo_5_rate": 0.5133466497063637,
+   "a_lfo_5_release": 0.6098859152197837,
+   "a_lfo_5_sustain": 0.7703938782215118,
+   "a_lfo_6_amplitude": 0,
+   "a_lfo_6_attack": 0.4350232697278261,
+   "a_lfo_6_decay": 0.5638017079234123,
+   "a_lfo_6_deform": 0.8268142342567444,
+   "a_lfo_6_hold": 0.4664102218300104,
+   "a_lfo_6_release": 0.09026076495647431,
+   "a_lfo_6_sustain": 0.6348284333944321
+  },
+  "note": {
+   "pitch": 67,
+   "note_start_and_end": [
+    0.22683358192443848,
+    2.3390125930309296
+   ]
+  },
+  "parameters": [
+   {
+    "id": 320,
+    "name": "A Amp EG Attack",
+    "value": 0.5660613536834717
+   },
+   {
+    "id": 322,
+    "name": "A Amp EG Decay",
+    "value": 0.30382472336292266
+   },
+   {
+    "id": 325,
+    "name": "A Amp EG Release",
+    "value": 0.12496055155992508
+   },
+   {
+    "id": 324,
+    "name": "A Amp EG Sustain",
+    "value": 0.033876240253448486
+   },
+   {
+    "id": 308,
+    "name": "A Filter 1 Cutoff",
+    "value": 0.8140236139297485
+   },
+   {
+    "id": 310,
+    "name": "A Filter 1 FEG Mod Amount",
+    "value": 0.44591938331723213
+   },
+   {
+    "id": 309,
+    "name": "A Filter 1 Resonance",
+    "value": 0.017880797386169434
+   },
+   {
+    "id": 314,
+    "name": "A Filter 2 Cutoff",
+    "value": 0.4691827390342951
+   },
+   {
+    "id": 318,
+    "name": "A Filter 2 FEG Mod Amount",
+    "value": 0.725787028670311
+   },
+   {
+    "id": 316,
+    "name": "A Filter 2 Resonance",
+    "value": 0.047336578369140625
+   },
+   {
+    "id": 328,
+    "name": "A Filter EG Attack",
+    "value": 0.31095441184937955
+   },
+   {
+    "id": 330,
+    "name": "A Filter EG Decay",
+    "value": 0.32724001541733744
+   },
+   {
+    "id": 333,
+    "name": "A Filter EG Release",
+    "value": 0.6411706349253654
+   },
+   {
+    "id": 332,
+    "name": "A Filter EG Sustain",
+    "value": 0.9541248083114624
+   },
+   {
+    "id": 303,
+    "name": "A Highpass",
+    "value": 0
+   },
+   {
+    "id": 291,
+    "name": "A Noise Volume",
+    "value": 0.627728283405304
+   },
+   {
+    "id": 224,
+    "name": "A Osc 1 Pitch",
+    "value": 0.2894400358200073
+   },
+   {
+    "id": 225,
+    "name": "A Osc 1 Sawtooth",
+    "value": 0.5604748353362083
+   },
+   {
+    "id": 228,
+    "name": "A Osc 1 Width",
+    "value": 0.3302373141050339
+   },
+   {
+    "id": 229,
+    "name": "A Osc 1 Sync",
+    "value": 0.2904573529958725
+   },
+   {
+    "id": 271,
+    "name": "A Osc 1 Volume",
+    "value": 0.1900782287120819
+   },
+   {
+    "id": 226,
+    "name": "A Osc 1 Pulse",
+    "value": 0.2659175843000412
+   },
+   {
+    "id": 227,
+    "name": "A Osc 1 Triangle",
+    "value": 0.192484050989151
+   },
+   {
+    "id": 236,
+    "name": "A Osc 2 Pitch",
+    "value": 0.5055038151331246
+   },
+   {
+    "id": 237,
+    "name": "A Osc 2 Sawtooth",
+    "value": 1
+   },
+   {
+    "id": 240,
+    "name": "A Osc 2 Width",
+    "value": 0.8311354517936707
+   },
+   {
+    "id": 241,
+    "name": "A Osc 2 Sync",
+    "value": 0.942175418138504
+   },
+   {
+    "id": 275,
+    "name": "A Osc 2 Volume",
+    "value": 0.6469956487417221
+   },
+   {
+    "id": 238,
+    "name": "A Osc 2 Pulse",
+    "value": 0.21330922842025757
+   },
+   {
+    "id": 239,
+    "name": "A Osc 2 Triangle",
+    "value": 0.16137611865997314
+   },
+   {
+    "id": 248,
+    "name": "A Osc 3 Pitch",
+    "value": 0.6057578474283218
+   },
+   {
+    "id": 249,
+    "name": "A Osc 3 Sawtooth",
+    "value": 0.5879465192556381
+   },
+   {
+    "id": 252,
+    "name": "A Osc 3 Width",
+    "value": 0.7284629642963409
+   },
+   {
+    "id": 253,
+    "name": "A Osc 3 Sync",
+    "value": 0.16226062178611755
+   },
+   {
+    "id": 279,
+    "name": "A Osc 3 Volume",
+    "value": 0.7203493714332581
+   },
+   {
+    "id": 250,
+    "name": "A Osc 3 Pulse",
+    "value": 0.3053101897239685
+   },
+   {
+    "id": 251,
+    "name": "A Osc 3 Triangle",
+    "value": 0.8621654212474823
+   },
+   {
+    "id": 339,
+    "name": "A LFO 1 Amplitude",
+    "value": 0.5527829751372337
+   },
+   {
+    "id": 344,
+    "name": "A LFO 1 Attack",
+    "value": 0.2585927510261536
+   },
+   {
+    "id": 346,
+    "name": "A LFO 1 Decay",
+    "value": 0.6172584888339043
+   },
+   {
+    "id": 340,
+    "name": "A LFO 1 Deform",
+    "value": 0.548741739243269
+   },
+   {
+    "id": 345,
+    "name": "A LFO 1 Hold",
+    "value": 0.08531643450260162
+   },
+   {
+    "id": 338,
+    "name": "A LFO 1 Phase",
+    "value": 0.3766835555434227
+   },
+   {
+    "id": 337,
+    "name": "A LFO 1 Rate",
+    "value": 0.04093232750892639
+   },
+   {
+    "id": 348,
+    "name": "A LFO 1 Release",
+    "value": 0.62361119389534
+   },
+   {
+    "id": 347,
+    "name": "A LFO 1 Sustain",
+    "value": 0.08932816982269287
+   },
+   {
+    "id": 352,
+    "name": "A LFO 2 Amplitude",
+    "value": 0
+   },
+   {
+    "id": 357,
+    "name": "A LFO 2 Attack",
+    "value": 0.4452387759834528
+   },
+   {
+    "id": 359,
+    "name": "A LFO 2 Decay",
+    "value": 0.46776506498456
+   },
+   {
+    "id": 353,
+    "name": "A LFO 2 Deform",
+    "value": 0.9780597984790802
+   },
+   {
+    "id": 358,
+    "name": "A LFO 2 Hold",
+    "value": 0.18954122692346573
+   },
+   {
+    "id": 351,
+    "name": "A LFO 2 Phase",
+    "value": 0.30743083357810974
+   },
+   {
+    "id": 350,
+    "name": "A LFO 2 Rate",
+    "value": 0.726159080862999
+   },
+   {
+    "id": 361,
+    "name": "A LFO 2 Release",
+    "value": 0.5739025555551053
+   },
+   {
+    "id": 360,
+    "name": "A LFO 2 Sustain",
+    "value": 0.8613167405128479
+   },
+   {
+    "id": 365,
+    "name": "A LFO 3 Amplitude",
+    "value": 0
+   },
+   {
+    "id": 370,
+    "name": "A LFO 3 Attack",
+    "value": 0.5469831132888794
+   },
+   {
+    "id": 372,
+    "name": "A LFO 3 Decay",
+    "value": 0.13841605603694915
+   },
+   {
+    "id": 366,
+    "name": "A LFO 3 Deform",
+    "value": 0.6299416422843933
+   },
+   {
+    "id": 371,
+    "name": "A LFO 3 Hold",
+    "value": 0
+   },
+   {
+    "id": 364,
+    "name": "A LFO 3 Phase",
+    "value": 0.4859886644408107
+   },
+   {
+    "id": 363,
+    "name": "A LFO 3 Rate",
+    "value": 0.6059183031320572
+   },
+   {
+    "id": 374,
+    "name": "A LFO 3 Release",
+    "value": 0.12893549859523773
+   },
+   {
+    "id": 373,
+    "name": "A LFO 3 Sustain",
+    "value": 0.002243608236312866
+   },
+   {
+    "id": 378,
+    "name": "A LFO 4 Amplitude",
+    "value": 0
+   },
+   {
+    "id": 383,
+    "name": "A LFO 4 Attack",
+    "value": 0.7231705173850059
+   },
+   {
+    "id": 385,
+    "name": "A LFO 4 Decay",
+    "value": 0.2774216178059578
+   },
+   {
+    "id": 379,
+    "name": "A LFO 4 Deform",
+    "value": 0.2741953879594803
+   },
+   {
+    "id": 384,
+    "name": "A LFO 4 Hold",
+    "value": 0.21409532591700553
+   },
+   {
+    "id": 377,
+    "name": "A LFO 4 Phase",
+    "value": 0.17620179057121277
+   },
+   {
+    "id": 376,
+    "name": "A LFO 4 Rate",
+    "value": 0.4614076651632786
+   },
+   {
+    "id": 387,
+    "name": "A LFO 4 Release",
+    "value": 0.20144703283905985
+   },
+   {
+    "id": 386,
+    "name": "A LFO 4 Sustain",
+    "value": 0.876373678445816
+   },
+   {
+    "id": 391,
+    "name": "A LFO 5 Amplitude",
+    "value": 0.6971191316843033
+   },
+   {
+    "id": 396,
+    "name": "A LFO 5 Attack",
+    "value": 0.14265765637159347
+   },
+   {
+    "id": 398,
+    "name": "A LFO 5 Decay",
+    "value": 0.3421571907401085
+   },
+   {
+    "id": 392,
+    "name": "A LFO 5 Deform",
+    "value": 0.813364565372467
+   },
+   {
+    "id": 397,
+    "name": "A LFO 5 Hold",
+    "value": 0.4586155867576599
+   },
+   {
+    "id": 390,
+    "name": "A LFO 5 Phase",
+    "value": 0.6403727382421494
+   },
+   {
+    "id": 389,
+    "name": "A LFO 5 Rate",
+    "value": 0.5133466497063637
+   },
+   {
+    "id": 400,
+    "name": "A LFO 5 Release",
+    "value": 0.6098859152197837
+   },
+   {
+    "id": 399,
+    "name": "A LFO 5 Sustain",
+    "value": 0.7703938782215118
+   },
+   {
+    "id": 404,
+    "name": "A LFO 6 Amplitude",
+    "value": 0
+   },
+   {
+    "id": 409,
+    "name": "A LFO 6 Attack",
+    "value": 0.4350232697278261
+   },
+   {
+    "id": 411,
+    "name": "A LFO 6 Decay",
+    "value": 0.5638017079234123
+   },
+   {
+    "id": 405,
+    "name": "A LFO 6 Deform",
+    "value": 0.8268142342567444
+   },
+   {
+    "id": 410,
+    "name": "A LFO 6 Hold",
+    "value": 0.4664102218300104
+   },
+   {
+    "id": 413,
+    "name": "A LFO 6 Release",
+    "value": 0.09026076495647431
+   },
+   {
+    "id": 412,
+    "name": "A LFO 6 Sustain",
+    "value": 0.6348284333944321
+   }
+  ]
+ },
+ "checkpointSha256": "87a0fcb20f9efbcb56fffc6e3ee6e1c8743c47013c297e33516b472543468c07"
+}

@@ -1,0 +1,62 @@
+name: sound-match
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+
+concurrency:
+  group: sound-match-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Rust toolchains for the engine and its devices
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+          rustup toolchain install nightly --profile minimal --component rust-src
+          rustup target add wasm32-unknown-unknown --toolchain nightly
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            crates/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock') }}
+      - run: npm ci
+      - name: Build the packages the studio depends on
+        run: npx turbo run build --filter=@opendaw/app-studio^...
+      - name: Typecheck the studio
+        run: npx tsc --noEmit -p packages/app/studio
+      - name: Lint the Sound Match sources
+        working-directory: packages/app/studio
+        # upstream's own sources fail no-namespace, and its AGENTS.md asks for namespaces
+        run: |
+          npx eslint --rule '@typescript-eslint/no-namespace: off' src/sound-match src/service/SoundMatch.ts
+      - name: Render stage unit tests
+        working-directory: packages/app/studio
+        run: npx vitest run --config vitest.config.ts src/sound-match
+      - name: WCLAP bridge unit tests
+        working-directory: packages/studio/core-wasm
+        run: npx vitest run test/wclap
+
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Host rules unit tests, against a made-up bundle
+        run: node --test packages/app/studio/src/sound-match/host.unit.test.mjs
