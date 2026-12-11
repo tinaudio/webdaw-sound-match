@@ -7,22 +7,29 @@ export namespace Roles {
 
     // synth-setter's SOLVE_INPUTS: `content` is heard as a spectrogram, `sketch` as three curves over time
     const Captions: Readonly<Record<string, { caption: string, hint: string }>> = {
-        content: {caption: "timbre", hint: "the character of the sound"},
-        sketch: {caption: "contour", hint: "loudness, brightness and pitch over time"}
+        content: {caption: "reference", hint: "the sound whose timbre is matched"},
+        sketch: {caption: "control sound", hint: "acoustic controls: pitch, loudness and spectral centroid"}
     }
-    const Counts = ["no", "one", "two", "three", "four"]
 
     export const captionOf = (name: string): string => Captions[name]?.caption ?? name
     export const hintOf = (name: string): string => Captions[name]?.hint ?? ""
+    // the caption at the start of a label
+    export const titleOf = (name: string): string => {
+        const caption = captionOf(name)
+        return `${caption.charAt(0).toUpperCase()}${caption.slice(1)}`
+    }
     export const audioOf = <INPUT extends Input>(inputs: ReadonlyArray<INPUT>): ReadonlyArray<INPUT> =>
         inputs.filter(input => input.kind === "audio")
+
+    // "a, b and c"
+    const listed = (items: ReadonlyArray<string>): string =>
+        items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`
 
     // The menu entry that matches one file per audio input; none for a bundle that hears fewer than two sounds
     export const entryLabel = (inputs: ReadonlyArray<Input>): Option<string> => {
         const audio = audioOf(inputs)
         if (audio.length < 2) {return Option.None}
-        const captions = audio.map(({name}) => captionOf(name)).join(" + ")
-        return Option.wrap(`Match ${Counts[audio.length] ?? audio.length} files: ${captions}...`)
+        return Option.wrap(`Match ${listed(audio.map(({name}) => `a ${captionOf(name)}`))}...`)
     }
 
     // The menu entry that matches bundled sounds, one per audio input, chosen in the inputs' order; none for a bundle that hears no sound
@@ -45,7 +52,7 @@ export namespace Roles {
     export const rotate = <FILE extends { name: string }>(assignment: Assignment<FILE>): Assignment<FILE> =>
         assignment.map(({input}, index) => ({input, file: assignment[(index + assignment.length - 1) % assignment.length].file}))
 
-    // "timbre from a.wav, contour from b.wav"
+    // "a.wav as reference, b.wav as control sound"
     export const describe = (assignment: Assignment<{ name: string }>): string =>
-        assignment.map(({input, file}) => `${captionOf(input)} from ${file.name}`).join(", ")
+        assignment.map(({input, file}) => `${file.name} as ${captionOf(input)}`).join(", ")
 }

@@ -305,8 +305,8 @@ const run = async () => {
   const quickB = await match('4 quick, one file, B chosen', B, async () => { await openMenu(); await clickItem('Match an audio file'); });
   check(`4 quick: the one-file entry on B gives run 2's events, largest difference <= ${SameBound}, integer columns equal`, same(second, quickB), String(difference(second, quickB)));
   await queue([First, Second]);
-  const rolesB = await match('4 quick, two files, B chosen', B, async () => { await openMenu(); await clickItem('Match two files'); });
-  check('4 quick: the two-file entry names both roles', /with timbre from .* contour from /.test(rolesB.toast), rolesB.toast.slice(0, 200));
+  const rolesB = await match('4 quick, two files, B chosen', B, async () => { await openMenu(); await clickItem('Match a reference and a control sound'); });
+  check('4 quick: the two-file entry names both roles', /with .* as reference, .* as control sound/.test(rolesB.toast), rolesB.toast.slice(0, 200));
 
   // 5
   await chooseInMenu(Last);

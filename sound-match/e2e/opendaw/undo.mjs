@@ -13,7 +13,7 @@ const run = async () => {
   await startOptionsMatch(page, { steps: Steps });
   const result = await matchResult(page);
   check('the match created its device', /^Created .* on a new track/.test(result), result.slice(0, 160));
-  const label = result.match(/^Created (.*?) on a new track/)?.[1] ?? '';
+  const label = result.match(/^Created the preset (.*?) on a new track/)?.[1] ?? '';
   await page.waitForFunction(() => !/Created .* on a new track/.test(document.body.innerText), null, { timeout: 60000 }).catch(() => {});
   const matched = await text();
   check('the new track and its device are shown by their label', label.length > 0 && count(matched, label) > count(before, label), `"${label}" ${count(matched, label)} times`);

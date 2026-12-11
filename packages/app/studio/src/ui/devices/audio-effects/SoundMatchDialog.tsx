@@ -90,10 +90,12 @@ const open = async (synth: SoundMatch.Synth, models: ReadonlyArray<SoundMatch.Sy
     const number = (model: DefaultObservableValue<number>) => (
         <NumberInput lifecycle={lifecycle} model={model} maxChars={9} mapper={Plain} decimal={true}/>
     )
-    // `name` is the input's own name: the caption may say it another way
-    const row = (name: string, label: string, ...children: Array<HTMLElement>) => (
-        <div className="row" data-input={name}><label title={name}>{label}</label>{children}</div>
+    // `name` is the input's own name: the caption may say it another way. The label's tooltip is the name, or the
+    // control's hint where the synth's row gives one
+    const titled = (name: string, label: string, title: string, ...children: Array<HTMLElement>) => (
+        <div className="row" data-input={name}><label title={title}>{label}</label>{children}</div>
     )
+    const row = (name: string, label: string, ...children: Array<HTMLElement>) => titled(name, label, name, ...children)
     // a row with an advised top names that as its range and says what lies above it
     const range = ({min, max, advised}: Presentation): HTMLElement => {
         const element: HTMLElement = (<span className="range">{isDefined(min) && isDefined(max) ? `${min} to ${advised ?? max}` : ""}</span>)
@@ -172,12 +174,13 @@ const open = async (synth: SoundMatch.Synth, models: ReadonlyArray<SoundMatch.Sy
                 ))}
             </div>
         )
-        const element: HTMLElement = row(name, `${caption.charAt(0).toUpperCase()}${caption.slice(1)} from`,
+        const hint = Roles.hintOf(name)
+        const element: HTMLElement = titled(name, Roles.titleOf(name), hint.length > 0 ? hint : name,
             <Button lifecycle={lifecycle} onClick={choose} appearance={{color: Colors.gray}}><span>Choose…</span></Button>,
             <Button lifecycle={lifecycle} onClick={play} className="play"
                     appearance={{color: Colors.gray, tooltip: "Hear this sound"}}><span>Play</span></Button>,
             label, clearButton, note, ...(offered.length > 0 ? [bundled] : []))
-        element.title = Roles.hintOf(name)
+        element.title = hint
         const dragged = (event: DragEvent): boolean => event.dataTransfer?.types.includes("Files") === true
         element.ondragover = event => {
             if (!dragged(event)) {return}
@@ -200,7 +203,7 @@ const open = async (synth: SoundMatch.Synth, models: ReadonlyArray<SoundMatch.Sy
 
     const collect = async (): Promise<Choice> => {
         const source = isDefined(first) ? files.get(first.name) : undefined
-        if (isDefined(first) && !isDefined(source)) {throw new Error(`Choose a sound for ${first.name}.`)}
+        if (isDefined(first) && !isDefined(source)) {throw new Error(`Choose a sound for the ${Roles.captionOf(first.name)}.`)}
         const refused = [...values.map(({shown, model}) => refusal(shown, model.getValue())), refusal(SeedField, seed.getValue())]
             .find(isDefined)
         if (isDefined(refused)) {throw new Error(refused)}
@@ -286,7 +289,8 @@ const open = async (synth: SoundMatch.Synth, models: ReadonlyArray<SoundMatch.Sy
                 </fieldset>
                 <fieldset>
                     <legend>Values</legend>
-                    {values.map(({input, shown, model}) => row(input.name, shown.label, ...control(shown, model)))}
+                    {values.map(({input, shown, model}) =>
+                        titled(input.name, shown.label, shown.hint ?? input.name, ...control(shown, model)))}
                 </fieldset>
                 <fieldset>
                     <legend>Host</legend>

@@ -28,7 +28,7 @@ describe("a match that cannot be heard is named", () => {
     it("names a clip without a level whose note has a length", () => {
         const played = Verdict.spans([note(0, 44100), note(1, 88200)], Rate, Frames)
         expect(Verdict.problem(played, 0.0009).unwrap("problem"))
-            .toBe("Silent match: the rendered sound has no level (note on at 1.000 s, off at 2.000 s)")
+            .toBe("Silent match: the rendered audio has no level (note on at 1.000 s, off at 2.000 s)")
         expect(Verdict.problem(played, Verdict.SilentPeak).isEmpty()).toBe(true)
     })
     it("pairs each note on with its own note off, and ends an open note with the clip", () => {
@@ -36,6 +36,6 @@ describe("a match that cannot be heard is named", () => {
         expect(played).toEqual([{on: 0, off: 882 / Rate}, {on: 100 / Rate, off: 441 / Rate}, {on: 1, off: 4}])
     })
     it("names a match without any note", () => {
-        expect(Verdict.problem([], 0).unwrap("problem")).toBe("Silent match: the rendered sound has no level (the model returned no note)")
+        expect(Verdict.problem([], 0).unwrap("problem")).toBe("Silent match: the rendered audio has no level (the model returned no note)")
     })
 })

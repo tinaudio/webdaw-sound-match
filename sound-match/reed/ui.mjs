@@ -135,7 +135,7 @@ const run = async () => {
       `${record.plugin.clapId} ${record.plugin.version}, target ${taken.channels} x ${taken.fed.length}, values ${JSON.stringify(taken.values)}`);
     const keys = record.events.notes.filter(({ type }) => type === 0).map(({ key }) => key).join(', ');
     check(`${label}: the result toast reports a new device with the model's 7 parameter events and both notes`,
-      new RegExp(`^Created Match .* on a new track from ${fileOf(sample).replace(/[.]/g, '\\.')}: 7 parameters, MIDI note ${keys} \\(wasm`).test(toast), toast.slice(0, 220));
+      new RegExp(`^Created the preset Match .* on a new track from ${fileOf(sample).replace(/[.]/g, '\\.')}: 7 parameters, MIDI note ${keys} \\(wasm`).test(toast), toast.slice(0, 220));
   }
   // the engine: the last matched device plays its region's two notes when the transport runs. Every matched device
   // plays with it, each on its own track, so the last one is heard as a line at each of its notes' pitches: at least

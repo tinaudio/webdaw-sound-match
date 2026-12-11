@@ -37,6 +37,6 @@ export namespace Verdict {
             return Option.wrap(`${what}: the model returned a note with no length (${timesOf(played)})`)
         }
         const heard = played.length > 0 ? `note ${timesOf(played)}` : "the model returned no note"
-        return silent ? Option.wrap(`Silent match: the rendered sound has no level (${heard})`) : Option.None
+        return silent ? Option.wrap(`Silent match: the rendered audio has no level (${heard})`) : Option.None
     }
 }

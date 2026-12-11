@@ -11,11 +11,11 @@ describe("the quick entry of a bundle that hears more than one sound", () => {
         expect(Roles.entryLabel([]).isEmpty()).toBe(true)
     })
     it("names the role of each audio input, in the bundle's order", () => {
-        expect(Roles.entryLabel(sketchBundle).unwrap("label")).toBe("Match two files: timbre + contour...")
-        expect(Roles.entryLabel([audio("sketch"), audio("content")]).unwrap("label")).toBe("Match two files: contour + timbre...")
+        expect(Roles.entryLabel(sketchBundle).unwrap("label")).toBe("Match a reference and a control sound...")
+        expect(Roles.entryLabel([audio("sketch"), audio("content")]).unwrap("label")).toBe("Match a control sound and a reference...")
     })
     it("calls an input it has no caption for by its name", () => {
-        expect(Roles.entryLabel([audio("content"), audio("room"), audio("sketch")]).unwrap("label")).toBe("Match three files: timbre + room + contour...")
+        expect(Roles.entryLabel([audio("content"), audio("room"), audio("sketch")]).unwrap("label")).toBe("Match a reference, a room and a control sound...")
     })
 })
 
@@ -36,14 +36,14 @@ describe("files to roles", () => {
     })
     it("says which file played which role", () => {
         const assignment = Roles.assign(sketchBundle, [file("a.wav"), file("b.wav")]).unwrap("assignment")
-        expect(Roles.describe(assignment)).toBe("timbre from a.wav, contour from b.wav")
-        expect(Roles.describe(Roles.rotate(assignment))).toBe("timbre from b.wav, contour from a.wav")
+        expect(Roles.describe(assignment)).toBe("a.wav as reference, b.wav as control sound")
+        expect(Roles.describe(Roles.rotate(assignment))).toBe("b.wav as reference, a.wav as control sound")
     })
 })
 
 describe("the entry that matches bundled sounds", () => {
     it("asks for one sound per audio input, by role, in the bundle's order", () => {
-        expect(Roles.bundledLabel(sketchBundle).unwrap("label")).toBe("Match bundled sounds: timbre, then contour")
+        expect(Roles.bundledLabel(sketchBundle).unwrap("label")).toBe("Match bundled sounds: reference, then control sound")
     })
     it("asks for one sound when the bundle hears one, and is absent when it hears none", () => {
         expect(Roles.bundledLabel([audio("content")]).unwrap("label")).toBe("Match a bundled sound")

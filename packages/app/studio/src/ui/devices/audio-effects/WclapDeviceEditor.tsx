@@ -309,7 +309,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         }
         const result = await Promises.tryCatch(SoundMatch.run(synth, settings, adapter.box.url.getValue(), show, abort.signal)
             .then(async match => {
-                show({message: "Loading the matched device…", fraction: 1.0})
+                show({message: "Loading the preset…", fraction: 1.0})
                 return {match, applied: await SoundMatch.apply(project, adapter, synth, match, sourceName, abort.signal)}
             }))
         dialog.terminate()
@@ -324,7 +324,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         const heard = Verdict.problem(Verdict.spans(events.notes, sampleRate, frames), Verdict.peakOf(audition.match))
         if (heard.nonEmpty()) {
             RuntimeNotifier.notify({
-                message: `${heard.unwrap("heard")}. Its device, ${device.label.getValue()}, is on a new track ${from}; `
+                message: `${heard.unwrap("heard")}. Its preset, ${device.label.getValue()}, is on a new track ${from}; `
                     + "undo removes it. Other settings may give a sound." + (note.length > 0 ? ` Note: ${note}.` : ""),
                 icon: "Warning"
             })
@@ -332,7 +332,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         }
         const keys = events.notes.filter(note => note.type === SoundMatch.NoteOn).map(note => note.key).join(", ")
         RuntimeNotifier.notify({
-            message: `Created ${device.label.getValue()} on a new track ${from}: ${events.parameters.length} parameters, `
+            message: `Created the preset ${device.label.getValue()} on a new track ${from}: ${events.parameters.length} parameters, `
                 + `MIDI note ${keys} (${backend}, ${seconds.toFixed(1)} s). Press play, or Sound Match > Play match.`
                 + (note.length > 0 ? ` Note: ${note}.` : "")
         })
@@ -341,7 +341,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
     const heldSynth = (): Option<SoundMatch.Synth> =>
         adapter instanceof WclapInstrumentBoxAdapter ? SoundMatch.synthFor(adapter.box) : Option.None
     const soundMatch = async (): Promise<void> => {
-        const files = await SoundMatch.chooseSounds("Target sound", false,
+        const files = await SoundMatch.chooseSounds("Reference sound", false,
             message => RuntimeNotifier.notify({message, icon: "Warning"}))
         if (files.length === 0) {return}
         const read = await Promises.tryCatch(SoundMatch.readSound(files[0]))
@@ -447,7 +447,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         return SoundMatch.soundsFor(name).map((sound, index, listed) => {
             const chosen = [...picked, sound]
             const item = MenuItem.default({
-                label: audio.length === 1 ? sound.name : `${Roles.captionOf(name)}: ${sound.name}`,
+                label: audio.length === 1 ? sound.name : `${Roles.titleOf(name)}: ${sound.name}`,
                 separatorBefore: index > 0 && sound.suits !== listed[index - 1].suits
             })
             return chosen.length === audio.length ? item.setTriggerProcedure(() => matchBundled(chosen))
@@ -515,7 +515,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
             <MenuButton root={soundMatchMenu}
                         appearance={{
                             framed: true, color: Colors.shadow, activeColor: Colors.white,
-                            tooltip: "Predict this synth's parameters from a target sound"
+                            tooltip: "Generate a preset for this synth from a reference sound"
                         }}>
                 <span className="button-label">Sound Match</span>
             </MenuButton>

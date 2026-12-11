@@ -1,6 +1,6 @@
 # Sound Match
 
-Sound Match predicts a Surge XT 1.3.4 patch from a target sound and puts it on a new track. Everything in this
+Sound Match generates a Surge XT 1.3.4 preset from a reference sound and puts it on a new track. Everything in this
 directory, plus the files listed below, is not upstream openDAW.
 
 The host follows the v2 bundle contract; `../packages/app/studio/public/sound-match/host.mjs` holds its rules.
@@ -39,19 +39,20 @@ parameters; on a device that already runs a plugin it is greyed out, so add a ne
 The device's **Sound Match** menu, for a bundle that declares two audio inputs:
 
 - **Match an audio file...**: one file, fed to every audio input.
-- **Match two files: timbre + contour...**: one chooser, both files; every value at the bundle's default. The first
-  file gives the timbre (`content`), the second the loudness, brightness and pitch over time (`sketch`). The result
-  names each file's role, and **Match again** swaps them. The entry is made from the manifest's `inputs` and is
-  absent for a bundle with one audio input.
+- **Match a reference and a control sound...**: one chooser, both files; every value at the bundle's default. The
+  first file is the reference (`content`), the second the control sound, whose pitch, loudness and spectral centroid
+  over time are the acoustic controls (`sketch`). The result names each file's role, and **Match again** swaps
+  them. The entry is made from the manifest's `inputs` and is absent for a bundle with one audio input.
 - **Match with options...**: every input of the bundle.
-- **Match bundled sounds: timbre, then contour**: no file needed. The first submenu picks the sound heard as the timbre,
-  the second the sound whose contour is followed, each listing the sounds that suit the role first; the last click
-  runs the match. **Listen to a bundled sound** plays one. The options dialog offers the same sounds under each audio
-  row, beside **Choose…**, and its **Play** button plays the row's sound, bundled or the user's own. A bundled sound
-  is fetched when it is first chosen.
-- **Steering strength** in the options dialog is the bundle's `sketch_cfg`: the classifier-free guidance weight of the
-  contour. The row names 0 to 10 as its range (`advised` in `synths.json`); up to 200 is still taken, and a match
-  can come out silent well above 10, sooner at few steps.
+- **Match bundled sounds: reference, then control sound**: no file needed. The first submenu picks the reference, the
+  second the control sound, each listing the sounds that suit the role first; the last click runs the match.
+  **Listen to a bundled sound** plays one. The options dialog offers the same sounds under each audio row, beside
+  **Choose…**, and its **Play** button plays the row's sound, bundled or the user's own. A bundled sound is fetched
+  when it is first chosen.
+- **Steering strength** in the options dialog is the bundle's `sketch_cfg`: the classifier-free guidance applied to the
+  acoustic controls. Its row names 0 to 10 as its range (`advised` in `synths.json`); up to 200 is still taken, and
+  a match can come out silent well above 10, sooner at few steps. **Reference strength** is `content_cfg`, the
+  classifier-free guidance applied to the reference.
 
 ## Sounds
 
@@ -63,14 +64,14 @@ repository's own work under its licence.
 
 | Sound | Listed first as | How it is made |
 | --- | --- | --- |
-| Bright saw | timbre | A sustained sawtooth on A3, with a quieter second voice 8 cents above it |
-| Soft pad | timbre | A dark tone on C4 that fades in over a second and out again: twelve partials falling as 1/k^2 |
-| Pluck | timbre | A plucked string on G3: every partial starts at once and the higher ones die sooner |
-| Bell | timbre | A bell on A4: five partials that are not whole multiples, each with its own decay |
-| Rising line | contour | One note that glides up two octaves, A2 to A4, at a steady loudness |
-| Swell | contour | One held note on A3 that swells from nothing to full and back, brightening as it grows |
-| Rhythm | contour | Short notes on E4 in a long-short-short pattern, hollow in tone (odd partials) |
-| Voice | contour | A sung-like tone: a pulse train on about D3 with vibrato, shaped by three vowel resonances that move from "ah" to "oo" |
+| Bright saw | reference | A sustained sawtooth on A3, with a quieter second voice 8 cents above it |
+| Soft pad | reference | A dark tone on C4 that fades in over a second and out again: twelve partials falling as 1/k^2 |
+| Pluck | reference | A plucked string on G3: every partial starts at once and the higher ones die sooner |
+| Bell | reference | A bell on A4: five partials that are not whole multiples, each with its own decay |
+| Rising line | control sound | One note that glides up two octaves, A2 to A4, at a steady loudness |
+| Swell | control sound | One held note on A3 that swells from nothing to full and back, brightening as it grows |
+| Rhythm | control sound | Short notes on E4 in a long-short-short pattern, hollow in tone (odd partials) |
+| Voice | control sound | A sung-like tone: a pulse train on about D3 with vibrato, shaped by three vowel resonances that move from "ah" to "oo" |
 
 The check fixture `e2e/opendaw/reference.wav` is not one of them: how it was recorded is not written down.
 - **Model: ...**, when the registry names more than one model for the plugin: the model every entry above runs. The

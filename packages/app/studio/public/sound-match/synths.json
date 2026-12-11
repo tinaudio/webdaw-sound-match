@@ -9,20 +9,20 @@
     "clip": {"sampleRate": 44100, "frames": 176400},
     "controls": {
       "steps": {"label": "Steps", "control": "int", "min": 1, "max": 20000},
-      "content_cfg": {"label": "Content guidance", "control": "float", "min": 0, "max": 200},
-      "sketch_cfg": {"label": "Steering strength", "control": "float", "min": 0, "max": 200, "advised": 10},
-      "use_content": {"label": "Use the content sound", "control": "toggle"},
-      "use_sketch": {"label": "Use the sketch sound", "control": "toggle"},
-      "keep_loudness": {"label": "Sketch: keep loudness", "control": "toggle"},
-      "keep_centroid": {"label": "Sketch: keep brightness", "control": "toggle"},
-      "keep_pitch": {"label": "Sketch: keep pitch", "control": "toggle"},
-      "keep_mel": {"label": "Sketch: keep spectrum", "control": "toggle"},
+      "content_cfg": {"label": "Reference strength", "control": "float", "min": 0, "max": 200, "hint": "Classifier-free guidance applied to the reference"},
+      "sketch_cfg": {"label": "Steering strength", "control": "float", "min": 0, "max": 200, "advised": 10, "hint": "Classifier-free guidance applied to the acoustic controls"},
+      "use_content": {"label": "Use the reference", "control": "toggle", "hint": "Whether the model hears the reference"},
+      "use_sketch": {"label": "Use the control sound", "control": "toggle", "hint": "Whether the model hears the control sound"},
+      "keep_loudness": {"label": "Use loudness from the control sound", "control": "toggle"},
+      "keep_centroid": {"label": "Use spectral centroid from the control sound", "control": "toggle"},
+      "keep_pitch": {"label": "Use pitch from the control sound", "control": "toggle"},
+      "keep_mel": {"label": "Use spectrum from the control sound", "control": "toggle"},
       "draw_note": {"label": "Draw the note by hand", "control": "toggle"},
       "note_pitch": {"label": "Note pitch (MIDI)", "control": "int", "min": 0, "max": 127},
       "note_start": {"label": "Note start (s)", "control": "float", "min": 0, "max": 4},
       "note_end": {"label": "Note end (s)", "control": "float", "min": 0, "max": 4},
       "note_loudness": {"label": "Note loudness", "control": "float", "min": -1, "max": 1},
-      "note_centroid": {"label": "Note brightness", "control": "float", "min": -1, "max": 1}
+      "note_centroid": {"label": "Note spectral centroid", "control": "float", "min": -1, "max": 1}
     }
   },
   {
@@ -35,20 +35,20 @@
     "clip": {"sampleRate": 44100, "frames": 176400},
     "controls": {
       "steps": {"label": "Steps", "control": "int", "min": 1, "max": 20000},
-      "content_cfg": {"label": "Content guidance", "control": "float", "min": 0, "max": 200},
-      "sketch_cfg": {"label": "Steering strength", "control": "float", "min": 0, "max": 200, "advised": 10},
-      "use_content": {"label": "Use the content sound", "control": "toggle"},
-      "use_sketch": {"label": "Use the sketch sound", "control": "toggle"},
-      "keep_loudness": {"label": "Sketch: keep loudness", "control": "toggle"},
-      "keep_centroid": {"label": "Sketch: keep brightness", "control": "toggle"},
-      "keep_pitch": {"label": "Sketch: keep pitch", "control": "toggle"},
-      "keep_mel": {"label": "Sketch: keep spectrum", "control": "toggle"},
+      "content_cfg": {"label": "Reference strength", "control": "float", "min": 0, "max": 200, "hint": "Classifier-free guidance applied to the reference"},
+      "sketch_cfg": {"label": "Steering strength", "control": "float", "min": 0, "max": 200, "advised": 10, "hint": "Classifier-free guidance applied to the acoustic controls"},
+      "use_content": {"label": "Use the reference", "control": "toggle", "hint": "Whether the model hears the reference"},
+      "use_sketch": {"label": "Use the control sound", "control": "toggle", "hint": "Whether the model hears the control sound"},
+      "keep_loudness": {"label": "Use loudness from the control sound", "control": "toggle"},
+      "keep_centroid": {"label": "Use spectral centroid from the control sound", "control": "toggle"},
+      "keep_pitch": {"label": "Use pitch from the control sound", "control": "toggle"},
+      "keep_mel": {"label": "Use spectrum from the control sound", "control": "toggle"},
       "draw_note": {"label": "Draw the note by hand", "control": "toggle"},
       "note_pitch": {"label": "Note pitch (MIDI)", "control": "int", "min": 0, "max": 127},
       "note_start": {"label": "Note start (s)", "control": "float", "min": 0, "max": 4},
       "note_end": {"label": "Note end (s)", "control": "float", "min": 0, "max": 4},
       "note_loudness": {"label": "Note loudness", "control": "float", "min": -1, "max": 1},
-      "note_centroid": {"label": "Note brightness", "control": "float", "min": -1, "max": 1}
+      "note_centroid": {"label": "Note spectral centroid", "control": "float", "min": -1, "max": 1}
     }
   },
   {
@@ -61,20 +61,20 @@
     "clip": {"sampleRate": 44100, "frames": 176400},
     "controls": {
       "steps": {"label": "Steps", "control": "int", "min": 1, "max": 20000},
-      "content_cfg": {"label": "Content guidance", "control": "float", "min": 0, "max": 200},
-      "sketch_cfg": {"label": "Steering strength", "control": "float", "min": 0, "max": 200, "advised": 10},
-      "use_content": {"label": "Use the content sound", "control": "toggle"},
-      "use_sketch": {"label": "Use the sketch sound", "control": "toggle"},
-      "keep_loudness": {"label": "Sketch: keep loudness", "control": "toggle"},
-      "keep_centroid": {"label": "Sketch: keep brightness", "control": "toggle"},
-      "keep_pitch": {"label": "Sketch: keep pitch", "control": "toggle"},
-      "keep_mel": {"label": "Sketch: keep spectrum", "control": "toggle"},
+      "content_cfg": {"label": "Reference strength", "control": "float", "min": 0, "max": 200, "hint": "Classifier-free guidance applied to the reference"},
+      "sketch_cfg": {"label": "Steering strength", "control": "float", "min": 0, "max": 200, "advised": 10, "hint": "Classifier-free guidance applied to the acoustic controls"},
+      "use_content": {"label": "Use the reference", "control": "toggle", "hint": "Whether the model hears the reference"},
+      "use_sketch": {"label": "Use the control sound", "control": "toggle", "hint": "Whether the model hears the control sound"},
+      "keep_loudness": {"label": "Use loudness from the control sound", "control": "toggle"},
+      "keep_centroid": {"label": "Use spectral centroid from the control sound", "control": "toggle"},
+      "keep_pitch": {"label": "Use pitch from the control sound", "control": "toggle"},
+      "keep_mel": {"label": "Use spectrum from the control sound", "control": "toggle"},
       "draw_note": {"label": "Draw the note by hand", "control": "toggle"},
       "note_pitch": {"label": "Note pitch (MIDI)", "control": "int", "min": 0, "max": 127},
       "note_start": {"label": "Note start (s)", "control": "float", "min": 0, "max": 4},
       "note_end": {"label": "Note end (s)", "control": "float", "min": 0, "max": 4},
       "note_loudness": {"label": "Note loudness", "control": "float", "min": -1, "max": 1},
-      "note_centroid": {"label": "Note brightness", "control": "float", "min": -1, "max": 1}
+      "note_centroid": {"label": "Note spectral centroid", "control": "float", "min": -1, "max": 1}
     }
   }
 ]

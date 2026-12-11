@@ -29,8 +29,10 @@ export namespace SoundMatch {
         controls: Readonly<Record<string, Presentation>>
     }
     export type Clip = { sampleRate: number, frames: number }
-    // `advised` is the largest value the dialog names as its range; up to `max` is still taken
-    export type Presentation = { label: string, control: "toggle" | "int" | "float", min?: number, max?: number, advised?: number }
+    // `advised` is the largest value the dialog names as its range; up to `max` is still taken. `hint` is the label's tooltip
+    export type Presentation = {
+        label: string, control: "toggle" | "int" | "float", min?: number, max?: number, advised?: number, hint?: string
+    }
     // One row of sounds.json: a sound of the site, fetched when it is chosen. `suits` is the audio input it is listed first for
     export type BundledSound = { name: string, file: string, suits: string, sha256: string }
 
@@ -208,8 +210,10 @@ export namespace SoundMatch {
             const value: unknown = Reflect.get(Object(source), key)
             return typeof value === "number" ? value : undefined
         }
+        const hint: unknown = Reflect.get(Object(source), "hint")
         return {
             label: field(source, "label", Registry), min: bound("min"), max: bound("max"), advised: bound("advised"),
+            hint: typeof hint === "string" ? hint : undefined,
             control: Controls.find(control => control === named) ?? panic(`${Registry} has an unknown control ${named}`)
         }
     }
