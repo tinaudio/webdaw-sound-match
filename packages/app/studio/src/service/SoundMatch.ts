@@ -656,17 +656,20 @@ export namespace SoundMatch {
 
     // The worker's stages for the dialog. A graph run reports nothing until it ends, so the seconds it has taken are
     // counted here, against the last run with the same settings when there was one.
-    const clocked = (key: string, progress: Procedure<Progress>): { report: Procedure<Stage>, stop: Exec } => {
+    // said under the running clock when Auto finds no WebGPU: the same match takes seconds where there is one
+    export const NoWebGpuHint = "No WebGPU in this browser: the model runs on the CPU and can take minutes."
+    const clocked = (key: string, progress: Procedure<Progress>, hint: string = ""): { report: Procedure<Stage>, stop: Exec } => {
         const expected = lastRuns.get(key)
+        const tail = hint.length > 0 ? `. ${hint}` : ""
         const state: { started: number, timer?: ReturnType<typeof setInterval> } = {started: 0}
         const tick = (): void => {
             const elapsed = (performance.now() - state.started) / 1000
             progress(isDefined(expected)
                 ? {
-                    message: `Running the model: ${elapsed.toFixed(1)} s of about ${expected.toFixed(1)} s`,
+                    message: `Running the model: ${elapsed.toFixed(1)} s of about ${expected.toFixed(1)} s${tail}`,
                     fraction: Math.min(elapsed / expected, 0.99)
                 }
-                : {message: `Running the model: ${elapsed.toFixed(1)} s`})
+                : {message: `Running the model: ${elapsed.toFixed(1)} s${tail}`})
         }
         const stop = (): void => {
             clearInterval(state.timer)
@@ -725,9 +728,9 @@ export namespace SoundMatch {
             }
             const started = performance.now()
             const values = JSON.stringify(feeds.filter(feed => feed.kind === "value").map(feed => given[feed.name]))
-            const attempt = (backend: string): Promise<MatchRecord> => {
+            const attempt = (backend: string, hint: string = ""): Promise<MatchRecord> => {
                 signal.throwIfAborted()
-                const clock = clocked(`${root}/${backend}/${values}`, progress)
+                const clock = clocked(`${root}/${backend}/${values}`, progress, hint)
                 return exchange(worker, {type: "run", root, feeds: given, module, sampleRate, frames, backend},
                     [], clock.report, reply => reply.type === "complete" ? reply.record : undefined).finally(clock.stop)
             }
@@ -738,7 +741,7 @@ export namespace SoundMatch {
                     progress({message: `WebGPU failed (${reason}), running on WASM`})
                     return attempt("wasm")
                 })
-                : attempt("wasm")
+                : attempt("wasm", NoWebGpuHint)
             const record = await (settings.backend === "auto" ? automatic() : attempt(settings.backend))
             signal.throwIfAborted()
             // the reference as the model heard it, at the render's rate
