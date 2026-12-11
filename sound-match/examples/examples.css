@@ -155,3 +155,72 @@
   align-items: center;
   gap: 1rem;
 }
+
+/* Steering-strength page: one figure per measure, each with its own caption and code pointers. */
+.metric-figure {
+  margin: 0 0 1rem;
+  scroll-margin-top: 1rem;
+}
+
+.fig-caption {
+  font-size: 0.85rem;
+  color: #555;
+  text-align: left;
+}
+
+.fig-code {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.78rem;
+  font-style: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Bootstrap paints code pink; on this page it is plain text in the surrounding colour. */
+.results-table code,
+.fig-code code,
+.metric-defs code,
+figcaption code {
+  color: inherit;
+}
+
+.pending,
+.results-table .detail {
+  color: #6c757d;
+  font-style: italic;
+}
+
+.mp-pending {
+  font-size: 11px;
+  font-style: italic;
+  fill: #6c757d;
+}
+
+/* Five strengths per model: a rule where the next model starts. */
+#results-table tbody tr.group-first:not(:first-child) td {
+  border-top: 1.3px solid #222;
+}
+
+#results-table td {
+  white-space: nowrap;
+}
+
+#training-table th,
+#training-table td {
+  text-align: left;
+}
+
+.draft-note {
+  margin: 1.5rem auto 0;
+}
+
+/* Intro text: Bootstrap's .lead is weight 300, where "bolder" is only 400, so the bold terms barely showed.
+   Regular weight, with the key terms properly bold. */
+.intro {
+  font-size: 1.1rem;
+  font-weight: 400;
+}
+
+.intro strong {
+  font-weight: 700;
+}

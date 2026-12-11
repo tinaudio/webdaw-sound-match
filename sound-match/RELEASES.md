@@ -56,7 +56,7 @@ Read by `examples.sh install` (so by `deploy/tree.sh`) through `examples.pin`.
 
 | Tag today | Asset | SHA-256 | Bytes |
 | --- | --- | --- | --- |
-| `sound-match-examples-v4` | `examples-data.tgz` | `de3a90f26fd4f5d10dbb3d15bb541dbd0870e337b7633d571a807d43decbfd67` | 4508350 |
+| `sound-match-examples-v6` | `examples-data.tgz` | `d3b74c332be7c702514f1d4bd37a12048f00ff46456ea183e08b23cf9dd44485` | 2019657 |
 
 Published by `sound-match/examples.sh publish <built page>`: `index.html`, `data/manifest.json` and `audio/` of a page
 built from a steering-evaluation run of `tinaudio/steerable-synth-setter`. Its notes state the archive's digest and the
