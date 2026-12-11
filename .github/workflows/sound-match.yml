@@ -5,6 +5,9 @@ on:
   push:
     branches: ["main"]
 
+permissions:
+  contents: read
+
 concurrency:
   group: sound-match-${{ github.ref }}
   cancel-in-progress: true
@@ -43,9 +46,36 @@ jobs:
         # upstream's own sources fail no-namespace, and its AGENTS.md asks for namespaces
         run: |
           npx eslint --rule '@typescript-eslint/no-namespace: off' src/sound-match src/service/SoundMatch.ts
-      - name: Render stage unit tests
+      - name: Fetch the plugin module and the base preset from this repository's release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # a failed download fails the job; it is tried again first, GitHub's API times out now and then
+          for attempt in 1 2 3 4 5; do
+            gh release download sound-match-render-v1 --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/render" --clobber \
+              --pattern module.wasm --pattern surge-simple.fxp && break
+            if [ "$attempt" = 5 ]; then exit 1; fi
+            sleep 30
+          done
+          cd "$RUNNER_TEMP/render"
+          sha256sum --check <<'SUMS'
+          1478715fcd43cf741652b795a7309534e08c9d7c37cae782b544a5c513d9dca0  module.wasm
+          a711ad32d8bded0afad53f46477d09c8a284c9708cfebca099751048253be31b  surge-simple.fxp
+          SUMS
+      - name: Render stage unit tests, on the real plugin module
         working-directory: packages/app/studio
-        run: npx vitest run --config vitest.config.ts src/sound-match
+        env:
+          SURGE_MODULE: ${{ runner.temp }}/render/module.wasm
+          SURGE_BASE_PRESET: ${{ runner.temp }}/render/surge-simple.fxp
+          # a missing module or preset fails the job instead of skipping the suite
+          SOUND_MATCH_RENDER_REQUIRED: "1"
+        run: |
+          npx vitest run --config vitest.config.ts src/sound-match --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/render.json"
+          node -e '
+            const {numTotalTests, numPassedTests} = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
+            console.log(`render stage: ${numPassedTests} of ${numTotalTests} tests ran and passed`)
+            if (numTotalTests === 0 || numPassedTests !== numTotalTests) { console.log("::error::RENDER STAGE NOT TESTED: a test was skipped or failed"); process.exit(1) }
+          ' "$RUNNER_TEMP/render.json"
       - name: WCLAP bridge unit tests
         working-directory: packages/studio/core-wasm
         run: npx vitest run test/wclap
@@ -60,6 +90,11 @@ jobs:
           node-version: 24
       - name: Host rules unit tests, against a made-up bundle
         run: node --test packages/app/studio/src/sound-match/host.unit.test.mjs
+      - name: Headless e2e, the part without a bundle (declaration, formulas, metric code)
+        # the real run needs a 270 MB bundle that is in no repository: sound-match/e2e/headless/run.sh, local
+        run: |
+          python3 -m pip install --quiet numpy
+          python3 sound-match/e2e/headless/checks.py
 
   bundle:
     runs-on: ubuntu-latest

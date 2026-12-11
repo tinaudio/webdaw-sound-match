@@ -1,4 +1,5 @@
 import {describe, expect, it} from "vitest"
+import {createHash} from "node:crypto"
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs"
 import {gunzipSync} from "node:zlib"
 import {tmpdir} from "node:os"
@@ -8,7 +9,9 @@ import {BridgeRender} from "./BridgeRender"
 
 // The render stage against the real plugin, under Node: the editor bundle's module.wasm hosted by openDAW's
 // WclapBridges outside the engine, driven with the published record's match.
-// The bundle is build output (sound-match/surge-xt-webclap/build.sh); without it the suite is skipped.
+// The module is SURGE_MODULE (a module.wasm with the pinned digest; CI fetches it from this repository's release
+// sound-match-render-v1) or the one inside the editor bundle (sound-match/surge-xt-webclap/build.sh).
+// Without a module or without the preset the suite is skipped and says so; with SOUND_MATCH_RENDER_REQUIRED=1 it fails.
 //   npx vitest run --config vitest.config.ts src/sound-match/BridgeRender.test.ts
 //   MEASURE_OUT=<file.json> [DEMO_RENDER=<dir of another host's render>]   also writes the figures
 
@@ -16,9 +19,19 @@ const here = fileURLToPath(new URL(".", import.meta.url))
 const site = join(here, "../../public/sound-match")
 const digestPath = join(site, "plugin-ui/surge-xt-1.3.4.wclap.json")
 const ClapId = "com.tinaudio.surge-xt-134"
+// the golden module: the module.wasm inside surge-xt-1.3.4.wclap.tgz, and the asset of release sound-match-render-v1
+const ModuleSha256 = "1478715fcd43cf741652b795a7309534e08c9d7c37cae782b544a5c513d9dca0"
+const modulePath = process.env.SURGE_MODULE ?? ""
 
-// module.wasm out of the bundle archive, kept beside the system's temporary files under the archive's digest
+// SURGE_MODULE when given, checked against the pin; else module.wasm out of the bundle archive, kept beside the
+// system's temporary files under the archive's digest
 const moduleBytes = (): Uint8Array<ArrayBuffer> => {
+    if (modulePath !== "") {
+        const bytes = new Uint8Array(readFileSync(modulePath))
+        const digest = createHash("sha256").update(bytes).digest("hex")
+        if (digest !== ModuleSha256) {throw new Error(`${modulePath} has SHA-256 ${digest}, not the golden module's ${ModuleSha256}`)}
+        return bytes
+    }
     const {file, sha256} = JSON.parse(readFileSync(digestPath, "utf8")) as { file: string, sha256: string }
     const cached = join(tmpdir(), `sound-match-module-${sha256}.wasm`)
     if (existsSync(cached)) {return new Uint8Array(readFileSync(cached))}
@@ -128,8 +141,18 @@ const windowsAtLoudest = (reference: Float32Array, other: Float32Array): [Float3
     return [reference.subarray(best.start, best.start + size), other.subarray(best.start, best.start + size)]
 }
 
-describe.skipIf(!existsSync(digestPath) || !existsSync(presetPath))("the render stage: the editor module under openDAW's bridge, outside the engine", () => {
-    const module = existsSync(digestPath) ? moduleBytes() : new Uint8Array(0)
+const missing = [
+    ...(modulePath !== "" ? (existsSync(modulePath) ? [] : [`SURGE_MODULE ${modulePath}`]) : existsSync(digestPath) ? [] : ["the plugin module (SURGE_MODULE or the editor bundle)"]),
+    ...(existsSync(presetPath) ? [] : ["the base preset (SURGE_BASE_PRESET)"])
+]
+if (missing.length > 0) {
+    const notice = `RENDER STAGE NOT TESTED: missing ${missing.join(" and ")}`
+    if (process.env.SOUND_MATCH_RENDER_REQUIRED === "1") {throw new Error(notice)}
+    console.warn(`\n${notice}\n`)
+}
+
+describe.skipIf(missing.length > 0)("the render stage: the editor module under openDAW's bridge, outside the engine", () => {
+    const module = missing.length === 0 ? moduleBytes() : new Uint8Array(0)
     const input = async (overrides: Partial<BridgeRender.Input> = {}): Promise<BridgeRender.Input> => ({
         module, clapId: ClapId, baseState, events: await publishedEvents(module), sampleRate: manifest.sampleRate,
         frames: manifest.frames, ...overrides
@@ -169,7 +192,7 @@ describe.skipIf(!existsSync(digestPath) || !existsSync(presetPath))("the render 
             Math.max(max, Math.abs((check.get(param_id) ?? NaN) - value)), 0)
         measured.maxAbsPredictionErrorOnReload = worst
         expect(worst).toBeLessThan(1e-6)
-        // the same input again: the same samples
+        // the same input again: measured, not asserted. This host does not seed the plugin and its renders differ
         const again = await BridgeRender.render(await input())
         measured.repeatMaxAbsDifference = Math.max(maxAbsDifference(first.left, again.left), maxAbsDifference(first.right, again.right))
         measured.repeatStateEqual = Buffer.from(first.state).equals(Buffer.from(again.state))

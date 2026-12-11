@@ -7,3 +7,5 @@
 /.carve/
 /bundle/out/
 __pycache__/
+/e2e/headless/out/
+/deploy/out/

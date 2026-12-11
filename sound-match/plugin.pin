@@ -1,0 +1,8 @@
+# The Surge XT 1.3.4 editor bundle the checks load: surge-xt-webclap/build.sh's output, pinned by digest.
+# The bundle embeds one absolute build path, so its bytes depend on the directory it was built in; this is the
+# build of 2026-12-09 on the owner's Linux machine, from the pins in build.sh.
+PLUGIN_FILE=surge-xt-1.3.4.wclap.tgz
+PLUGIN_SHA256=055804bcf96700b91d9a5006b34b6c41429207bf193cc8c4996163ad736801cb
+PLUGIN_BYTES=263064830
+PLUGIN_CLAP_ID=com.tinaudio.surge-xt-134
+PLUGIN_VERSION=1.3.4

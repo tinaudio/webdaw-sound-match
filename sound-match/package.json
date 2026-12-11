@@ -1,0 +1,6 @@
+{
+  "name": "sound-match-checks",
+  "private": true,
+  "type": "module",
+  "devDependencies": { "@lancedb/lancedb": "0.42.1", "apache-arrow": "21.2.0", "playwright": "1.63.0" }
+}
