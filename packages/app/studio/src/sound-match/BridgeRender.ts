@@ -17,7 +17,7 @@ export namespace BridgeRender {
         // the bundle's module.wasm, the bytes the device on the track runs
         module: Uint8Array<ArrayBuffer>
         clapId: string
-        // the plugin's CLAP state the events are laid over: Surge's `sub3` chunk of the base preset
+        // the plugin's CLAP state the events are laid over: the bundle's state file
         baseState: Uint8Array
         events: Events
         sampleRate: number
@@ -195,6 +195,10 @@ export namespace BridgeRender {
             }
             // stable sorts: rows on one frame keep the list's order
             const parameters = [...events.parameters].sort((a, b) => a.time - b.time)
+            // the ids whose last event differs from the value the instance held after it loaded the state
+            const held = new Map(host.params.map(param => [param.id, param.value]))
+            const moved = Array.from(new Map(parameters.map(({param_id, value}) => [param_id, value])))
+                .filter(([id, value]) => held.get(id) !== value)
             const atStart = parameters.filter(({time}) => time === 0)
             for (const {param_id, value} of atStart) {
                 imports.host_wclap_param(handle, param_id, ParamKindFloat, value, NaN)
@@ -238,11 +242,14 @@ export namespace BridgeRender {
                 right.set(new Float32Array(memory.buffer, Out1, count), state.frame)
                 state.frame += count
             }
-            // answered inside the call, through sendState. The bridge reports nothing for a state equal to the last it saw
+            // answered inside the call, through sendState. The bridge reports nothing for a state equal to the one it
+            // loaded: that is the answer when no event moved a value, and a failed save when one did
             bridges.saveState(uuid)
             const saved = host.states.at(-1)
-            if (!isDefined(saved)) {return panic("the plugin's state was not saved: it equals the state it was loaded with")}
-            return {left, right, state: saved, params: host.params, settlingCalls}
+            if (!isDefined(saved) && moved.length > 0) {
+                return panic(`the plugin saved no state after the events moved ${moved.length} of its parameters`)
+            }
+            return {left, right, state: saved ?? baseState, params: host.params, settlingCalls}
         }
         return run().finally(() => imports.host_wclap_release(handle))
     }

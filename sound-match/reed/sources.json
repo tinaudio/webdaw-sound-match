@@ -1,0 +1,14 @@
+{
+  "command": "sound-match/reed/build.sh",
+  "emsdk": "3.1.51",
+  "clap": "a47f6badb49d948fd009998f28309cdab78979c9",
+  "onnx": "1.23.2",
+  "sha256": {
+    "reed.c": "506d933c73becf5be8bcb7ebfc1ded228a9c9ff6890a5597a3c2a8e4590a22f0",
+    "reed.wasm": "9b55a8493f7984256f143506fac9315a6a109b27a85c2d0c5f61b2ec58638b1f",
+    "bundle.py": "246966dcc4b9dfbc13bb75df6441e1de0b422cc23e6ccfbb50982baac25fd5e1",
+    "bundle/predict.onnx": "7711741beb3d9760617472c59259bd5cc2aae010378e76b9eb6af07b69d892f5",
+    "bundle/state.bin": "ba5caaeb92b1b9b156feb729e9ff9fa8212af7483abbc04ac4cf979339c9a15f",
+    "bundle/manifest.json": "fdd967fabed17762f4d903352217c0f05a3924008f820ef3b0759e7376cc49f0"
+  }
+}

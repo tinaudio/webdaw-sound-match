@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "2.0",
+  "graphs": [
+    {
+      "file": "predict.onnx",
+      "sha256": "7711741beb3d9760617472c59259bd5cc2aae010378e76b9eb6af07b69d892f5",
+      "bytes": 3195,
+      "device": "cpu"
+    }
+  ],
+  "state": {
+    "file": "state.bin",
+    "sha256": "ba5caaeb92b1b9b156feb729e9ff9fa8212af7483abbc04ac4cf979339c9a15f",
+    "bytes": 96
+  },
+  "plugin": {
+    "id": "test.sound-match.reed",
+    "versions": [
+      "0.2.0"
+    ]
+  },
+  "inputs": [
+    {
+      "name": "target",
+      "kind": "audio",
+      "sampleRate": 16000
+    },
+    {
+      "name": "tilt",
+      "kind": "value",
+      "default": 0.0
+    },
+    {
+      "name": "octave",
+      "kind": "value",
+      "default": 0
+    }
+  ]
+}

@@ -324,13 +324,14 @@ export const openStart = async (page) => {
   }
 };
 
-// The device's own Load button: the plugin is downloaded once and reports itself
-export const loadSurgeUi = async (page) => {
-  const box = await page.getByText(`Load ${PluginName}`, { exact: true }).boundingBox();
+// The device's own Load button for a synth of the registry: the plugin is downloaded once and reports itself
+export const loadPluginUi = async (page, name, vendor) => {
+  const box = await page.getByText(`Load ${name}`, { exact: true }).boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await soundMatchButton(page).waitFor({ timeout: 300000 });
-  await page.waitForFunction(() => document.body.innerText.includes('Surge Synth Team'), null, { timeout: 120000 });
+  await page.waitForFunction((vendor) => document.body.innerText.includes(vendor), vendor, { timeout: 120000 });
 };
+export const loadSurgeUi = (page) => loadPluginUi(page, PluginName, 'Surge Synth Team');
 // the device's Sound Match menu button
 export const soundMatchButton = (page) => page.locator('.button-label', { hasText: /^Sound Match$/ });
 

@@ -1,0 +1,33 @@
+{
+  "about": "The Reed checks' sounds, values and thresholds, written before their first run. Every threshold is asserted for every sound it applies to.",
+  "synth": {
+    "name": "Reed (checks)",
+    "clapId": "test.sound-match.reed",
+    "plugin": "reed/reed.wclap.json",
+    "model": "reed/bundle/",
+    "clip": {"sampleRate": 48000, "frames": 72000},
+    "controls": {
+      "tilt": {"label": "Tilt", "control": "float", "min": -1, "max": 1}
+    }
+  },
+  "thresholds": {
+    "columns_max_abs_diff": {"max": 1e-9, "why": "the graph's float64 columns against the same arithmetic in JavaScript on the tensor the graph was fed; the two differ only in the order of a 16000-term sum"},
+    "integer_columns_equal": {"equals": true, "why": "ids, keys, channels, ports, note ids and types are integers"},
+    "events_follow_the_frame_rule": {"equals": true, "why": "contract Part I section 3: floor for a parameter and a note on, ceil for a note off, the last frame at most"},
+    "audio_max_abs_diff": {"max": 1e-6, "why": "the worker's render against the plugin's arithmetic in JavaScript from the same state and events: float32 samples of float64 sums, -120 dBFS"},
+    "state_max_abs_diff": {"max": 0, "why": "the saved state holds float64 values the events carried"},
+    "clip": {"equals": "48000/72000", "why": "the synth's row, not the 44100/176400 of the Surge row"},
+    "pitch_error_cents": {"max": 60, "why": "tonal samples only: the first note's fundamental against the input's. 50 for the rounding to a key, 7 for the state's detune, 3 for the measurement"},
+    "level_ratio_error": {"max": 0.01, "why": "tonal samples only: the predicted Level against twice the input's RMS, held in [0.05, 1]"}
+  },
+  "samples": [
+    {"name": "sine-220-quiet", "sound": {"kind": "sine", "hz": 220, "gain": 0.1}},
+    {"name": "sine-440", "sound": {"kind": "sine", "hz": 440, "gain": 0.4}},
+    {"name": "sine-1000-loud", "sound": {"kind": "sine", "hz": 1000, "gain": 0.9}},
+    {"name": "saw-330", "sound": {"kind": "saw", "hz": 330, "gain": 0.5}},
+    {"name": "noise", "sound": {"kind": "noise", "gain": 0.3, "seed": 7}},
+    {"name": "silence", "sound": {"kind": "silence"}},
+    {"name": "sine-440-tilted-down-an-octave", "sound": {"kind": "sine", "hz": 440, "gain": 0.4}, "values": {"tilt": 0.5, "octave": -1}}
+  ],
+  "ui": ["sine-440", "saw-330", "sine-440-tilted-down-an-octave"]
+}

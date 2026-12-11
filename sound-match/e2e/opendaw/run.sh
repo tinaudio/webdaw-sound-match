@@ -23,6 +23,7 @@ check() { # check <name> <command...>
   "$@" || failed+=("$name")
 }
 check "host rules unit tests: every rule of contract Part I that needs no runtime, against a made-up bundle" node --test "$here/../../../packages/app/studio/src/sound-match/host.unit.test.mjs"
+check "reed unit tests: the made-up second synth's committed bundle against the contract and its digests" node --test "$here/../../reed/reed.test.mjs"
 # skipped without the plugin module (SURGE_MODULE or the editor bundle) or SURGE_BASE_PRESET: listed at the end as not tested
 render_log="$(mktemp)"
 check "render stage: the plugin under openDAW's bridge" bash -c 'cd "$1" && npx vitest run --config vitest.config.ts src/sound-match/BridgeRender.test.ts 2>&1 | tee "$2"; exit "${PIPESTATUS[0]}"' _ "$here/../../../packages/app/studio" "$render_log"

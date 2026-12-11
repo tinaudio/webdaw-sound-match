@@ -1,105 +1,24 @@
 import {describe, expect, it} from "vitest"
-import {createHash} from "node:crypto"
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs"
-import {gunzipSync} from "node:zlib"
-import {tmpdir} from "node:os"
+import {mkdirSync, readFileSync, writeFileSync} from "node:fs"
 import {join} from "node:path"
-import {fileURLToPath} from "node:url"
 import {BridgeRender} from "./BridgeRender"
+import {RenderFixtures} from "./RenderFixtures"
 
-// The render stage against the real plugin, under Node: the editor bundle's module.wasm hosted by openDAW's
-// WclapBridges outside the engine, driven with the published record's match.
-// The module is SURGE_MODULE (a module.wasm with the pinned digest; CI fetches it from this repository's release
-// sound-match-render-v1) or the one inside the editor bundle (sound-match/surge-xt-webclap/build.sh).
-// Without a module or without the preset the suite is skipped and says so; with SOUND_MATCH_RENDER_REQUIRED=1 it fails.
+// The render stage against real plugins, under Node: each fixture's module.wasm hosted by openDAW's WclapBridges
+// outside the engine, driven with the fixture's match. The suite names no plugin: ids, states, clips and what a
+// plugin is known to do are fields of RenderFixtures. A fixture whose files are not here is skipped, and says which.
 //   npx vitest run --config vitest.config.ts src/sound-match/BridgeRender.test.ts
-//   MEASURE_OUT=<file.json> [DEMO_RENDER=<dir of another host's render>]   also writes the figures
+//   MEASURE_OUT=<file.json> (the figures, in <file>-<fixture>.json) [DEMO_RENDER=<dir of another host's render>]
 
-const here = fileURLToPath(new URL(".", import.meta.url))
-const site = join(here, "../../public/sound-match")
-const digestPath = join(site, "plugin-ui/surge-xt-1.3.4.wclap.json")
-const ClapId = "com.tinaudio.surge-xt-134"
-// the golden module: the module.wasm inside surge-xt-1.3.4.wclap.tgz, and the asset of release sound-match-render-v1
-const ModuleSha256 = "1478715fcd43cf741652b795a7309534e08c9d7c37cae782b544a5c513d9dca0"
-const modulePath = process.env.SURGE_MODULE ?? ""
-
-// SURGE_MODULE when given, checked against the pin; else module.wasm out of the bundle archive, kept beside the
-// system's temporary files under the archive's digest
-const moduleBytes = (): Uint8Array<ArrayBuffer> => {
-    if (modulePath !== "") {
-        const bytes = new Uint8Array(readFileSync(modulePath))
-        const digest = createHash("sha256").update(bytes).digest("hex")
-        if (digest !== ModuleSha256) {throw new Error(`${modulePath} has SHA-256 ${digest}, not the golden module's ${ModuleSha256}`)}
-        return bytes
-    }
-    const {file, sha256} = JSON.parse(readFileSync(digestPath, "utf8")) as { file: string, sha256: string }
-    const cached = join(tmpdir(), `sound-match-module-${sha256}.wasm`)
-    if (existsSync(cached)) {return new Uint8Array(readFileSync(cached))}
-    const tar = gunzipSync(readFileSync(join(site, "plugin-ui", file)))
-    const text = (offset: number, length: number): string =>
-        tar.subarray(offset, offset + length).toString("latin1").replace(/\0.*$/, "")
-    for (let offset = 0; offset + 512 <= tar.length;) {
-        const name = text(offset, 100)
-        if (name.length === 0) {break}
-        const size = parseInt(text(offset + 124, 12).trim(), 8)
-        if (name.endsWith("/module.wasm") || name === "module.wasm") {
-            const bytes = new Uint8Array(tar.subarray(offset + 512, offset + 512 + size))
-            writeFileSync(cached, bytes)
-            return bytes
-        }
-        offset += 512 + Math.ceil(size / 512) * 512
-    }
-    throw new Error(`no module.wasm in ${file}`)
-}
-
-type Expected = {
-    patch: {
-        parameters: ReadonlyArray<{ id: number, name: string, value: number }>,
-        note: { pitch: number, note_start_and_end: [number, number] }
-    }
-}
-
-// host policy, as SoundMatch: the clip the prediction is rendered to
-const manifest = {sampleRate: 44100, frames: 176400}
-const expected = JSON.parse(
-    readFileSync(join(here, "../../../../../sound-match/e2e/opendaw/reference-expected.json"), "utf8")) as Expected
-// the base patch every bundle's state file is cut from: synth-setter's presets/surge-simple.fxp without its
-// 60-byte header. It is not in this repository: SURGE_BASE_PRESET names it
-const presetPath = process.env.SURGE_BASE_PRESET ?? ""
-const baseState = existsSync(presetPath) ? new Uint8Array(readFileSync(presetPath)).slice(60) : new Uint8Array(0)
-// what the training render sent: velocity 100 of 127 on, 0 off
-const VelocityOn = 100 / 127
-
-// the published record's match as the two CLAP event lists: its parameters by the name the plugin reports, every
-// event at frame 0; its note by the contract's frame rule (floor for on, ceil for off, the last frame at most)
-const publishedEvents = async (module: Uint8Array<ArrayBuffer>): Promise<BridgeRender.Events> => {
-    const reported = await BridgeRender.reportAfterState({module, clapId: ClapId, state: baseState, sampleRate: manifest.sampleRate})
-    const idOf = new Map(reported.map(({id, name}) => [name, id]))
-    const {pitch, note_start_and_end: [start, end]} = expected.patch.note
-    const last = manifest.frames - 1
-    const fields = {key: pitch, channel: 0, port_index: 0, note_id: -1}
-    return {
-        parameters: expected.patch.parameters.map(({name, value}) => ({param_id: idOf.get(name) as number, value, time: 0})),
-        notes: [
-            {type: BridgeRender.NoteOn, time: Math.min(Math.floor(start * manifest.sampleRate), last), velocity: VelocityOn, ...fields},
-            {type: BridgeRender.NoteOff, time: Math.min(Math.ceil(end * manifest.sampleRate), last), velocity: 0, ...fields}
-        ]
-    }
-}
-
-// Surge's state chunk: the elements under <parameters>, name → value
-const patchParameters = (state: Uint8Array): Map<string, string> => {
-    const xml = Buffer.from(state).toString("latin1")
-    const section = xml.substring(xml.indexOf("<parameters>"), xml.indexOf("</parameters>"))
-    return new Map(Array.from(section.matchAll(/<([A-Za-z0-9_]+) type="\d+" value="([^"]*)"/g), ([, name, value]) => [name, value]))
-}
-const differing = (a: Map<string, string>, b: Map<string, string>): Array<string> =>
+const differing = (a: Map<string, number>, b: Map<string, number>): Array<string> =>
     Array.from(new Set([...a.keys(), ...b.keys()]))
         .filter(name => {
             const [x, y] = [a.get(name), b.get(name)]
-            return x === undefined || y === undefined || Math.abs(Number(x) - Number(y)) > 1e-4
+            return x === undefined || y === undefined || Math.abs(x - y) > 1e-4
         })
 
+// a render against the plugin's arithmetic written a second time: float32 samples of double sums, -120 dBFS
+const ReferenceTolerance = 1e-6
 const rms = (samples: Float32Array): number => Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length)
 const maxAbsDifference = (a: Float32Array, b: Float32Array): number =>
     a.reduce((max, value, index) => Math.max(max, Math.abs(value - b[index])), 0)
@@ -141,40 +60,48 @@ const windowsAtLoudest = (reference: Float32Array, other: Float32Array): [Float3
     return [reference.subarray(best.start, best.start + size), other.subarray(best.start, best.start + size)]
 }
 
-const missing = [
-    ...(modulePath !== "" ? (existsSync(modulePath) ? [] : [`SURGE_MODULE ${modulePath}`]) : existsSync(digestPath) ? [] : ["the plugin module (SURGE_MODULE or the editor bundle)"]),
-    ...(existsSync(presetPath) ? [] : ["the base preset (SURGE_BASE_PRESET)"])
-]
-if (missing.length > 0) {
-    const notice = `RENDER STAGE NOT TESTED: missing ${missing.join(" and ")}`
+// A fixture that cannot run is skipped and says so; with SOUND_MATCH_RENDER_REQUIRED=1, set in CI, the suite fails instead
+RenderFixtures.all.forEach(fixture => fixture.missing.ifSome(what => {
+    const notice = `RENDER STAGE NOT TESTED: ${fixture.name}: missing ${what}`
     if (process.env.SOUND_MATCH_RENDER_REQUIRED === "1") {throw new Error(notice)}
     console.warn(`\n${notice}\n`)
-}
+}))
 
-describe.skipIf(missing.length > 0)("the render stage: the editor module under openDAW's bridge, outside the engine", () => {
-    const module = missing.length === 0 ? moduleBytes() : new Uint8Array(0)
+describe.each(RenderFixtures.all.map(fixture => ({
+    fixture, title: fixture.missing.mapOr(what => `${fixture.name} (skipped: ${what} is not here)`, fixture.name)
+})))("the render stage: $title under openDAW's bridge, outside the engine", ({fixture}) => {
+    const ready = fixture.missing.isEmpty()
+    const {clapId: ClapId, sampleRate, frames} = fixture
+    const manifest = {sampleRate, frames}
+    const module = ready ? fixture.module() : new Uint8Array(0)
+    const baseState = ready ? fixture.baseState() : new Uint8Array(0)
+    const reportedBy = (state: Uint8Array) => BridgeRender.reportAfterState({module, clapId: ClapId, state, sampleRate})
+    const publishedEvents = async (): Promise<BridgeRender.Events> => fixture.match(await reportedBy(baseState))
     const input = async (overrides: Partial<BridgeRender.Input> = {}): Promise<BridgeRender.Input> => ({
-        module, clapId: ClapId, baseState, events: await publishedEvents(module), sampleRate: manifest.sampleRate,
-        frames: manifest.frames, ...overrides
+        module, clapId: ClapId, baseState, events: await publishedEvents(), sampleRate, frames, ...overrides
     })
     const measured: Record<string, unknown> = {}
+    const patchParameters = fixture.patch
 
-    it("renders the published match, reports all 89 ids and saves a state that holds the predictions", async () => {
+    it.skipIf(!ready)("renders the match, reports every id it names and saves a state that holds the predictions", async () => {
         const started = performance.now()
         const first = await BridgeRender.render(await input())
         measured.renderSeconds = (performance.now() - started) / 1000
         // the plugin's own list
         const reported = new Map(first.params.map(param => [param.id, param]))
         measured.reportedParameters = first.params.length
-        const published = await publishedEvents(module)
+        const published = await publishedEvents()
         measured.publishedIdsReported = published.parameters.filter(({param_id}) => reported.has(param_id)).length
         measured.rangesOtherThanUnit = first.params.filter(({min, max}) => min !== 0 || max !== 1).length
-        expect(measured.publishedIdsReported).toBe(89)
-        // the clip
+        expect(published.parameters.length).toBe(fixture.parameterEvents)
+        expect(measured.publishedIdsReported).toBe(fixture.parameterEvents)
+        // the clip: the first note of the match, from its on to its off
         expect(first.left.length).toBe(manifest.frames)
-        const {notes} = await publishedEvents(module)
-        const [on, off] = [notes[0].time, notes[1].time]
-        measured.note = {on, off, key: notes[0].key}
+        const {notes} = published
+        const opening = notes.find(({type}) => type === BridgeRender.NoteOn) ?? notes[0]
+        const closing = notes.find(({type, key, time}) => type === BridgeRender.NoteOff && key === opening.key && time >= opening.time)
+        const [on, off] = [opening.time, closing?.time ?? manifest.frames]
+        measured.note = {on, off, key: opening.key}
         measured.rmsBeforeNoteOn = rms(first.left.subarray(0, on))
         measured.rmsDuringNote = rms(first.left.subarray(on, off))
         measured.firstNonZeroFrame = first.left.findIndex(value => value !== 0)
@@ -182,20 +109,32 @@ describe.skipIf(missing.length > 0)("the render stage: the editor module under o
         expect(measured.rmsDuringNote as number).toBeGreaterThan(1e-3)
         expect(measured.firstNonZeroFrame as number).toBeGreaterThanOrEqual(on)
         // the state
-        expect(Buffer.from(first.state.subarray(0, 4)).toString("latin1")).toBe("sub3")
+        expect(Buffer.from(first.state.subarray(0, fixture.stateMagic.length)).toString("latin1")).toBe(fixture.stateMagic)
         measured.stateBytes = first.state.length
         measured.elementsDifferingFromBasePreset = differing(patchParameters(first.state), patchParameters(baseState)).length
-        // a second instance given that state reports the predictions as its values
+        // a second instance given that state reports the predictions as its values: for an id with several events, the last
         const check = await renderWithValues(first.state)
-        const events = await publishedEvents(module)
-        const worst = events.parameters.reduce((max, {param_id, value}) =>
+        const held = new Map([...published.parameters].sort((a, b) => a.time - b.time).map(({param_id, value}) => [param_id, value]))
+        const worst = Array.from(held).reduce((max, [param_id, value]) =>
             Math.max(max, Math.abs((check.get(param_id) ?? NaN) - value)), 0)
         measured.maxAbsPredictionErrorOnReload = worst
         expect(worst).toBeLessThan(1e-6)
-        // the same input again: measured, not asserted. This host does not seed the plugin and its renders differ
+        // the same input again: the same samples, where the plugin repeats
         const again = await BridgeRender.render(await input())
         measured.repeatMaxAbsDifference = Math.max(maxAbsDifference(first.left, again.left), maxAbsDifference(first.right, again.right))
         measured.repeatStateEqual = Buffer.from(first.state).equals(Buffer.from(again.state))
+        if (fixture.repeats) {
+            expect(measured.repeatMaxAbsDifference).toBe(0)
+            expect(measured.repeatStateEqual).toBe(true)
+        }
+        // against the plugin's arithmetic written a second time: every sample of both channels
+        if (fixture.reference.nonEmpty()) {
+            const wanted = await fixture.reference.unwrap("reference")(baseState, published, manifest.sampleRate, manifest.frames)
+            measured.referenceMaxAbsDifference = Math.max(maxAbsDifference(first.left, wanted.left), maxAbsDifference(first.right, wanted.right))
+            measured.referenceRms = rms(wanted.left)
+            expect(measured.referenceRms as number).toBeGreaterThan(1e-3)
+            expect(measured.referenceMaxAbsDifference as number).toBeLessThan(ReferenceTolerance)
+        }
         // against the demo's engine host, the other binary
         const demo = process.env.DEMO_RENDER
         if (demo !== undefined) {
@@ -220,15 +159,18 @@ describe.skipIf(missing.length > 0)("the render stage: the editor module under o
         const out = process.env.MEASURE_OUT
         if (out !== undefined) {
             mkdirSync(join(out, ".."), {recursive: true})
-            writeFileSync(out, `${JSON.stringify(measured, null, 2)}\n`)
+            const slug = fixture.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+            writeFileSync(out.replace(/(\.json)?$/, `-${slug}.json`), `${JSON.stringify(measured, null, 2)}\n`)
         }
     }, 300_000)
 
-    it("refuses a parameter id the plugin does not report, naming it", async () => {
-        const events = await publishedEvents(module)
-        const altered = {...events, parameters: [{param_id: 320, value: 0.5, time: 0}, ...events.parameters.slice(1)]}
-        await expect(BridgeRender.render(await input({events: altered, frames: 128})))
-            .rejects.toThrow(/does not report 1 of the model's 89 parameter ids: 320/)
+    it.skipIf(!ready)("refuses a parameter id the plugin does not report, naming it", async () => {
+        const events = await publishedEvents()
+        const reported = new Set((await reportedBy(baseState)).map(({id}) => id))
+        const unknown = Array.from({length: reported.size + 1}, (_, index) => index + 300).find(id => !reported.has(id)) ?? 0
+        const altered = {...events, parameters: [{param_id: unknown, value: 0.5, time: 0}, ...events.parameters.slice(1)]}
+        await expect(BridgeRender.render(await input({events: altered, frames: 128}))).rejects.toThrow(
+            new RegExp(`does not report 1 of the model's ${fixture.parameterEvents} parameter ids: ${unknown}`))
     }, 120_000)
 
     const note = (type: number, time: number, velocity: number, overrides: Partial<BridgeRender.NoteEvent> = {}): BridgeRender.NoteEvent =>
@@ -237,40 +179,44 @@ describe.skipIf(missing.length > 0)("the render stage: the editor module under o
     const short = async (notes: ReadonlyArray<BridgeRender.NoteEvent>, parameters: ReadonlyArray<BridgeRender.ParameterEvent> = []) =>
         BridgeRender.render(await input({events: {parameters, notes}, frames: 44100}))
 
-    it("refuses a value outside the range the plugin declares for the id", async () => {
-        const {parameters} = await publishedEvents(module)
+    it.skipIf(!ready)("refuses a value outside the range the plugin declares for the id", async () => {
+        const {parameters} = await publishedEvents()
         const id = parameters[0].param_id
-        await expect(short([], [{param_id: id, value: 1.5, time: 0}]))
-            .rejects.toThrow(new RegExp(`parameter ${id} value 1\\.5 is outside the plugin's declared range \\[0, 1\\]`))
-        await expect(short([], [{param_id: id, value: -0.1, time: 0}])).rejects.toThrow(/outside the plugin's declared range/)
+        const {min, max} = (await reportedBy(baseState)).find(param => param.id === id) ?? {min: NaN, max: NaN}
+        const literal = (value: number): string => String(value).replace(/[.-]/g, "\\$&")
+        await expect(short([], [{param_id: id, value: max + 0.5, time: 0}])).rejects.toThrow(new RegExp(
+            `parameter ${id} value ${literal(max + 0.5)} is outside the plugin's declared range \\[${literal(min)}, ${literal(max)}\\]`))
+        await expect(short([], [{param_id: id, value: min - 0.1, time: 0}])).rejects.toThrow(/outside the plugin's declared range/)
         await expect(short([], [{param_id: id, value: NaN, time: 0}])).rejects.toThrow(/outside the plugin's declared range/)
     }, 120_000)
 
-    // a parameter event at a later frame needs repeatable renders: tested in synth-setter (tests/test_render_wclap.py)
-    it("refuses two events for one parameter on one frame", async () => {
-        const {parameters} = await publishedEvents(module)
+    // a parameter event at a later frame is tested where the plugin is seeded and renders repeat: tests/test_render_wclap.py
+    it.skipIf(!ready)("refuses two events for one parameter on one frame", async () => {
+        const {parameters} = await publishedEvents()
         const id = parameters[0].param_id
         await expect(short([], [{param_id: id, value: 0.2, time: 5}, {param_id: id, value: 0.3, time: 5}]))
             .rejects.toThrow(/has two events on frame 5/)
     }, 120_000)
 
     // the settling call's 128 frames are not in the clip: a note at frame 0 sounds inside the clip's first block
-    it("renders the clip from frame 0 after the discarded settling call", async () => {
-        const {parameters} = await publishedEvents(module)
+    it.skipIf(!ready)("renders the clip from frame 0 after the discarded settling call", async () => {
+        const {parameters} = await publishedEvents()
         const {left} = await short([note(BridgeRender.NoteOn, 0, 0.5), note(BridgeRender.NoteOff, 20000, 0)], parameters)
         expect(left.length).toBe(44100)
         expect(firstSound(left)).toBeGreaterThanOrEqual(0)
-        expect(firstSound(left)).toBeLessThan(32)
+        expect(firstSound(left)).toBeLessThan(fixture.onsetFrames)
     }, 120_000)
 
-    // 300 events need three settling calls. The model's 89 are last in the list: they are in the saved state only
-    // if the settling calls delivered them all.
-    it("delivers more than 128 parameter events before the clip, 128 a settling call", async () => {
-        const published = (await publishedEvents(module)).parameters
+    // 300 events need three calls of 128. The match's own are last in the list, so they are in the third; with one clip
+    // call of 64 frames after them, they are in the saved state only if the settling calls delivered them.
+    // A plugin with fewer than 300 parameters cannot be sent that many on one frame: the test is not defined for it.
+    const forMany = fixture.manyParameters ? it.skipIf(!ready) : () => undefined
+    forMany("delivers more than 128 parameter events before the clip, 128 a settling call", async () => {
+        const published = (await publishedEvents()).parameters.filter(({time}) => time === 0)
         const mine = new Set(published.map(({param_id}) => param_id))
-        const reported = await BridgeRender.reportAfterState({module, clapId: ClapId, state: baseState, sampleRate: manifest.sampleRate})
+        const reported = await reportedBy(baseState)
         // other parameters, each moved off the value the plugin holds: the bridge sends no event for an unchanged value
-        const filler = reported.filter(({id, min, max}) => !mine.has(id) && min === 0 && max === 1).slice(0, 211)
+        const filler = reported.filter(({id, min, max}) => !mine.has(id) && min === 0 && max === 1).slice(0, 300 - published.length)
             .map(({id, value}) => ({param_id: id, value: value < 0.5 ? value + 0.25 : value - 0.25, time: 0}))
         const parameters = [...filler, ...published]
         expect(parameters.length).toBe(300)
@@ -280,18 +226,18 @@ describe.skipIf(missing.length > 0)("the render stage: the editor module under o
         const worst = published.reduce((max, {param_id, value}) => Math.max(max, Math.abs((held.get(param_id) ?? NaN) - value)), 0)
         expect(worst).toBeLessThan(1e-6)
         expect((await short([], published)).settlingCalls).toBe(1)
-        expect((await short([], [...filler.slice(0, 39), ...published])).settlingCalls).toBe(1)
-        expect((await short([], [...filler.slice(0, 40), ...published])).settlingCalls).toBe(2)
+        expect((await short([], [...filler.slice(0, 128 - published.length), ...published])).settlingCalls).toBe(1)
+        expect((await short([], [...filler.slice(0, 129 - published.length), ...published])).settlingCalls).toBe(2)
         expect((await short([])).settlingCalls).toBe(1)
     }, 300_000)
 
-    it("renders more than one note pair, each at its frame", async () => {
+    it.skipIf(!ready)("renders more than one note pair, each at its frame", async () => {
         const pairs = [note(BridgeRender.NoteOn, 1000, 0.8), note(BridgeRender.NoteOff, 3000, 0),
             note(BridgeRender.NoteOn, 30000, 0.8), note(BridgeRender.NoteOff, 34000, 0)]
         const {left} = await short(pairs)
         const first = firstSound(left)
         expect(first).toBeGreaterThanOrEqual(1000)
-        expect(first).toBeLessThan(1032)
+        expect(first).toBeLessThan(1000 + fixture.onsetFrames)
         // the first note has died away well before the second starts
         expect(rms(left.subarray(20000, 30000))).toBeLessThan(1e-6)
         const second = 20000 + left.subarray(20000).findIndex(value => Math.abs(value) > 1e-4)
@@ -303,7 +249,7 @@ describe.skipIf(missing.length > 0)("the render stage: the editor module under o
         expect(rms(alone.left.subarray(30000, 34000))).toBeLessThan(1e-6)
     }, 120_000)
 
-    it("refuses more than 128 note events on one frame, and takes 128", async () => {
+    it.skipIf(!ready)("refuses more than 128 note events on one frame, and takes 128", async () => {
         const chord = (count: number): Array<BridgeRender.NoteEvent> =>
             Array.from({length: count}, (_, index) => note(BridgeRender.NoteOn, 500, 0.5, {key: index % 128}))
         await expect(short(chord(129)))
@@ -314,36 +260,48 @@ describe.skipIf(missing.length > 0)("the render stage: the editor module under o
         await expect(short([...chord(128), note(BridgeRender.NoteOff, 501, 0)])).resolves.toBeDefined()
     }, 120_000)
 
-    // Surge's audio is not the same sample for sample from run to run: sound is compared by where it starts and by level
-    it("starts a note inside the 32-frame block after its frame, never before it", async () => {
+    // a plugin's audio need not repeat sample for sample: sound is compared by where it starts and by level
+    it.skipIf(!ready)("starts a note inside the plugin's onset window after its frame, never before it", async () => {
         for (const time of [992, 1000, 1023, 1024]) {
             const {left} = await short([note(BridgeRender.NoteOn, time, 0.5), note(BridgeRender.NoteOff, 20000, 0)])
             const first = firstSound(left)
             expect(first, `note at frame ${time}`).toBeGreaterThanOrEqual(time)
-            expect(first, `note at frame ${time}`).toBeLessThan(time + 32)
+            expect(first, `note at frame ${time}`).toBeLessThan(time + fixture.onsetFrames)
         }
     }, 120_000)
 
-    // Measured, not wanted. The level does not follow velocity beyond the run-to-run spread, so only sounding is asserted.
-    it("sounds a note-on of velocity 0, unlike the demo's host", async () => {
+    // Recorded per plugin, not wanted: what a note-on of velocity 0 does is the plugin's own
+    it.skipIf(!ready)("passes a note-on of velocity 0 on: it sounds or not as recorded for the plugin", async () => {
         const {left} = await short([note(BridgeRender.NoteOn, 0, 0), note(BridgeRender.NoteOff, 20000, 0)])
-        expect(rms(left)).toBeGreaterThan(1e-3)
+        if (fixture.soundsAtVelocityZero) {expect(rms(left)).toBeGreaterThan(1e-3)} else {expect(rms(left)).toBe(0)}
     }, 120_000)
 
-    it("fails when the module is not a plugin", async () => {
+    // contract v2 section 1: state/failed; defined where a refused state is known
+    const forRefusal = fixture.refusedState.nonEmpty() ? it.skipIf(!ready) : () => undefined
+    forRefusal("names a state the plugin refuses", async () => {
+        const state = fixture.refusedState.unwrap("refusedState")
+        const refusal = await reportedBy(state).then(() => undefined, (error: unknown) => error)
+        expect(BridgeRender.rejectedState(refusal)).toBe(true)
+    }, 120_000)
+
+    // a match that moves nothing: the saved state is the one the instance was loaded with
+    it.skipIf(!ready)("renders and saves a state when the events move no parameter", async () => {
+        const out = await short([note(BridgeRender.NoteOn, 0, 0.5), note(BridgeRender.NoteOff, 20000, 0)])
+        expect(differing(patchParameters(out.state), patchParameters(baseState))).toEqual([])
+    }, 120_000)
+
+    it.skipIf(!ready)("fails when the module is not a plugin", async () => {
         await expect(BridgeRender.render(await input({module: new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]), frames: 128})))
             .rejects.toThrow(/did not load in the worker/)
     }, 120_000)
 
-    it("stops between process calls when cancelled", async () => {
+    it.skipIf(!ready)("stops between process calls when cancelled", async () => {
         const calls = {count: 0}
         await expect(BridgeRender.render(await input({cancelled: () => ++calls.count > 1})))
             .rejects.toBeInstanceOf(BridgeRender.Cancelled)
     }, 120_000)
 
     // the values a fresh instance reports after it loaded `state`, by parameter id
-    const renderWithValues = async (state: Uint8Array): Promise<Map<number, number>> => {
-        const probe = await BridgeRender.reportAfterState({module, clapId: ClapId, state, sampleRate: manifest.sampleRate})
-        return new Map(probe.map(({id, value}) => [id, value]))
-    }
+    const renderWithValues = async (state: Uint8Array): Promise<Map<number, number>> =>
+        new Map((await reportedBy(state)).map(({id, value}) => [id, value]))
 })
